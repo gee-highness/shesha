@@ -61,6 +61,7 @@ export class SceneManager {
   private modelSpinSign = 1;
   private modelHolder: THREE.Group | null = null;
   private modelWheelCy = 0.33;
+  private modelWheelY: number[] = [];
   private modelRadius = 0.33;
   private roadTraffic?: RoadTraffic;
   private pedestrians?: Pedestrians;
@@ -195,14 +196,18 @@ export class SceneManager {
     }
     this.vehicleParts = CarFactory.createVehicleMesh(config, visuals);
     this.vehicleMeshGroup = this.vehicleParts.root;
+    // The legacy placeholder body (box hull, its own wheels, spoiler, rig lamps) only carries the physics-side helpers (wheel nodes,
+    // headlight spots). It is never drawn: the generated model in modelHolder is the one and only car you see.
+    this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; } });
     this.scene.add(this.vehicleMeshGroup);
     this.buildLightRig(config.wheelBaseM, config.trackWidthM);
+    this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; } });
     this.modelWheels = [];
     this.modelTail = null;
     this.modelHolder = null;
     const parts = this.vehicleParts;
     AssetLibrary.attachPlayerCar(this.vehicleMeshGroup, def, config.wheelBaseM, paint).then((r) => {
-      if (r && parts === this.vehicleParts) { this.modelWheels = r.wheels; this.modelTail = r.tail; this.modelSpinSign = r.spinSign; this.modelRadius = r.radius; this.modelHolder = r.holder; this.modelWheelCy = r.wheelCentreY; }
+      if (r && parts === this.vehicleParts) { this.modelWheels = r.wheels; this.modelTail = r.tail; this.modelSpinSign = r.spinSign; this.modelRadius = r.radius; this.modelHolder = r.holder; this.modelWheelCy = r.wheelCentreY; this.modelWheelY = r.wheels.map((w) => w.position.y); this.fpHidden = false; }
     });
   }
 
@@ -342,7 +347,7 @@ export class SceneManager {
     // 1. Position and orientation of vehicle body
     { // first person: hide the car's own body so roof, pillars and bonnet never block the view (lights and wheels' physics stay)
       const fp = this.cameraRig.mode === 'COCKPIT' || this.cameraRig.mode === 'BUMPER', now = performance.now();
-      if (fp !== this.fpHidden || (fp && now - this.fpT > 700)) { this.fpHidden = fp; this.fpT = now; this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = !fp; }); }
+      if (fp !== this.fpHidden || (fp && now - this.fpT > 700)) { this.fpHidden = fp; this.fpT = now; this.modelHolder?.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = !fp; }); }
     }
     this.vehicleMeshGroup.position.copy(vehicle.position);
     this.vehicleMeshGroup.quaternion.copy(vehicle.quaternion);
@@ -394,10 +399,18 @@ export class SceneManager {
     }
 
     // 2a. Seat the real model on the actual surface: tyres touch the ground whatever the suspension is doing
+    // The body is rigidly the physics body (no separate smoothing or re-seating, so nothing can lag or stretch). Its floor sits at the
+    // static ride height below the physics centre; each wheel moves on its own spring travel, so tyres stay on the road while the body
+    // pitches and rolls on its suspension exactly as the simulation does.
+    const fz0 = (vehicle.config.massKg * 9.81) / 4, rest = vehicle.config.suspensionRestLengthM;
     if (this.modelHolder) {
-      const gy = this.worldBuilder.groundHeightAt(vehicle.position.x, vehicle.position.z, vehicle.position.y);
-      this.modelHolder.position.y = (gy + this.modelRadius - vehicle.position.y) - this.modelWheelCy;
+      const comp0 = Math.min(rest * 0.9, fz0 / Math.max(1, vehicle.tuning.springRateFront));
+      this.modelHolder.position.y = -(0.05 + rest - comp0);
     }
+    if (this.modelWheels.length === 4 && this.modelWheelY.length === 4) this.modelWheels.forEach((w, i) => {
+      const k = i < 2 ? vehicle.tuning.springRateFront : vehicle.tuning.springRateRear, comp0 = Math.min(rest * 0.9, fz0 / Math.max(1, k));
+      w.position.y = this.modelWheelY[i] + Math.max(-0.14, Math.min(0.14, vehicle.wheels[i].compressionM - comp0));
+    });
 
     // 2b. Model wheels: steer (front) + roll
     if (this.modelWheels.length === 4) {
