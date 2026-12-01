@@ -1,4 +1,4 @@
-import { carStatic, carPaintMat, PAINTS, CarKind } from './car-gen';
+import { carStatic, carPaintMat, PAINTS, CarKind, carSize } from './car-gen';
 import * as THREE from 'three';
 import { addLampLight } from './lamp-light';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -331,7 +331,8 @@ export class StreetBuilder {
       const lk = `${Math.floor(c.x / 300)},${Math.floor(c.z / 300)}`; let la = lod.get(lk); if (!la) { la = []; lod.set(lk, la); }
       const col = StreetBuilder.PAL[Math.floor(rnd(c.x * 0.7 + c.z * 1.3) * StreetBuilder.PAL.length)];
       la.push(tint(this.bodyT.clone().applyMatrix4(M), col), tint(this.cabinT.clone().applyMatrix4(M), [col[0] * 0.5, col[1] * 0.55, col[2] * 0.6]));
-      const fx = Math.sin(c.rot), fz = Math.cos(c.rot); for (const o of [-1.3, 0, 1.3]) w.collision.addCircle(c.x + fx * o, c.z + fz * o, 0.95, -1e9, 1e9, true);
+      { const kd = (c.m.split('#')[0] as CarKind), sz = carSize(kd), r = sz.W / 2, n = Math.max(3, Math.ceil(sz.L / (r * 1.4))), fx = Math.sin(c.rot), fz = Math.cos(c.rot);   // real footprint of the parked body
+        for (let k = 0; k < n; k++) { const o = (k / (n - 1) - 0.5) * (sz.L - 2 * r); w.collision.addCircle(c.x + fx * o, c.z + fz * o, r, -1e9, 1e9, true); } }
     }
     lod.forEach((geos, key) => {
       const g = mergeGeometries(geos.map((q) => (q.index ? q.toNonIndexed() : q))); if (!g) return; g.computeBoundingSphere();

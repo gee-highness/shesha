@@ -21,7 +21,7 @@ export class Forest {
   private near: THREE.InstancedMesh[][] = [];
   private lastX = 1e9; private lastZ = 1e9;
   readonly impostorMat: THREE.MeshStandardMaterial;
-  private uni = { uSize: { value: [] as THREE.Vector2[] }, uNear: { value: NEAR - 4 } };
+  private uni = { uSize: { value: [] as THREE.Vector2[] }, uNear: { value: NEAR }, uCenter: { value: new THREE.Vector2(1e9, 1e9) } };
   ready = false;
 
   constructor(private renderer: THREE.WebGLRenderer, private base = 'assets/models/nature/') {
@@ -29,7 +29,7 @@ export class Forest {
     this.impostorMat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uni);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `#include <common>\nattribute float aSp; uniform vec2 uSize[${SPECIES.length}]; uniform float uNear;`)
+        .replace('#include <common>', `#include <common>\nattribute float aSp; uniform vec2 uSize[${SPECIES.length}]; uniform float uNear; uniform vec2 uCenter;`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace('#include <project_vertex>', `
           vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float sc = length(instanceMatrix[0].xyz);
@@ -39,7 +39,7 @@ export class Forest {
           float ang = atan(toC.x, toC.z) - yawI; float fr = mod(floor(ang / 6.2831853 * ${VIEWS}.0 + 0.5), ${VIEWS}.0);
           vec2 sz = uSize[int(aSp + 0.5)];
           vec3 wp = ip + right * position.x * sz.x * sc + vec3(0.0, (sz.y + position.y * sz.x) * sc, 0.0);
-          if (dist < uNear) wp = ip;                                       // the real model takes over up close
+          if (distance(ip.xz, uCenter) < uNear) wp = ip;                     // exactly the set the real models cover (same centre, same radius): never both, never neither
           vec4 mvPosition = viewMatrix * vec4(wp, 1.0); gl_Position = projectionMatrix * mvPosition;
           #ifdef USE_MAP
           vMapUv = vec2((fr + uv.x) / ${VIEWS}.0, (aSp + uv.y) / ${SPECIES.length}.0);
@@ -86,7 +86,7 @@ export class Forest {
     this.renderer.setScissorTest(prevScT); this.renderer.setScissor(prevSc); this.renderer.setViewport(prevVp); this.renderer.setRenderTarget(prevRT); this.renderer.setClearColor(prevClear, prevAlpha);
     this.atlas = rt; this.impostorMat.map = rt.texture; this.impostorMat.needsUpdate = true;
     // near pools
-    this.near = this.species.map((sp) => sp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, 160); im.count = 0; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.name = 'trees-near'; this.group.add(im); return im; }));
+    this.near = this.species.map((sp) => sp.parts.map((p) => { const im = new THREE.InstancedMesh(p.geo, p.mat, 400); im.count = 0; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.name = 'trees-near'; this.group.add(im); return im; }));
     this.ready = true;
   }
 
@@ -105,7 +105,7 @@ export class Forest {
 
   /** Swap the real models in around the player (cheap: only when it has moved a few metres). */
   update(px: number, pz: number): void {
-    if (!this.ready || Math.hypot(px - this.lastX, pz - this.lastZ) < 4) return; this.lastX = px; this.lastZ = pz;
+    if (!this.ready || Math.hypot(px - this.lastX, pz - this.lastZ) < 4) return; this.lastX = px; this.lastZ = pz; this.uni.uCenter.value.set(px, pz);
     const counts = this.near.map(() => 0), m4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), r = Math.ceil(NEAR / CELL);
     const cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL);
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {

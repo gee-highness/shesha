@@ -339,7 +339,7 @@ export class App implements AfterViewInit, OnDestroy {
       this.sceneManager.setNav(this.nav.waypoint(), this.nav.route(), this.nav.progress, this.vehicle.position, frameDelta);
       this.drive.tick(frameDelta, this.vehicle.steerInput);
       this.audioService.setHorn(this.drive.horn());
-      this.sceneManager.setLights(this.drive.headlights(), this.drive.leftOn, this.drive.rightOn, this.vehicle.brake > 0.15 || this.vehicle.handbrake, false, this.nightFactor);
+      this.sceneManager.setLights(this.drive.headlights(), this.drive.leftOn, this.drive.rightOn, this.vehicle.brake > 0.15 || this.vehicle.handbrake, this.vehicle.reverse, this.nightFactor);
       this.drive.impact.update((v) => (v > 0.01 ? v * Math.exp(-3.2 * frameDelta) : 0));
       this.sceneManager.cameraRig.update(
         frameDelta,

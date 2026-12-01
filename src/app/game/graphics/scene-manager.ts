@@ -1,3 +1,4 @@
+import { playerLamps } from './car-gen';
 import type { CarBody, CarHit } from '../physics/collision';
 import * as THREE from 'three';
 import { Weather } from './weather';
@@ -198,15 +199,19 @@ export class SceneManager {
     this.vehicleMeshGroup = this.vehicleParts.root;
     // The legacy placeholder body (box hull, its own wheels, spoiler, rig lamps) only carries the physics-side helpers (wheel nodes,
     // headlight spots). It is never drawn: the generated model in modelHolder is the one and only car you see.
-    this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; } });
+    this.vehicleMeshGroup.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; }
+      if ((o as THREE.Light).isLight) { (o as THREE.Light).intensity = 0; o.visible = false; }   // its two always-on headlight spots + underglow (the rig's beam is the real headlight)
+    });
     this.scene.add(this.vehicleMeshGroup);
     this.buildLightRig(config.wheelBaseM, config.trackWidthM);
+    this.cameraRig.body = { L: config.bodyLengthM ?? config.wheelBaseM + 1.9, W: config.bodyWidthM ?? config.trackWidthM + 0.28, H: config.bodyHeightM ?? 1.4 };
     this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; } });
     this.modelWheels = [];
     this.modelTail = null;
     this.modelHolder = null;
     const parts = this.vehicleParts;
-    AssetLibrary.attachPlayerCar(this.vehicleMeshGroup, def, config.wheelBaseM, paint).then((r) => {
+    AssetLibrary.attachPlayerCar(this.vehicleMeshGroup, def, config.wheelBaseM, paint, this.playerLamps.mat, this.playerLamps).then((r) => {
       if (r && parts === this.vehicleParts) { this.modelWheels = r.wheels; this.modelTail = r.tail; this.modelSpinSign = r.spinSign; this.modelRadius = r.radius; this.modelHolder = r.holder; this.modelWheelCy = r.wheelCentreY; this.modelWheelY = r.wheels.map((w) => w.position.y); this.fpHidden = false; }
     });
   }
@@ -224,7 +229,9 @@ export class SceneManager {
     this.rig = { head, tail, ind, beam };
   }
   /** left of the car is +x (it faces +z)  */
+  public playerLamps = playerLamps();
   public setLights(headlights: number, left: boolean, right: boolean, braking: boolean, reversing: boolean, daylight = 1): void {
+    this.playerLamps.set(headlights, braking, left, right, reversing);   // the car you see: its own lamps follow the real state
     const r = this.rig; if (!r) return;
     const hm = (m: THREE.Mesh, c: number) => (m.material as THREE.MeshBasicMaterial).color.setHex(c);
     for (const m of r.head) hm(m, headlights ? (headlights === 2 ? 0xffffff : 0xfff0c8) : 0x9a9a8c);

@@ -207,7 +207,7 @@ export class CollisionWorld {
    */
   resolve(v: RaycastVehicle, dynamics: DynamicCollider[] = [], dt = 1 / 60, prev?: { x: number; y: number; z: number }, bodies: CarBody[] = []): CollisionResult {
     const res: CollisionResult = { impactSpeed: 0, hitKind: 'none', hitId: -1, hits: [] };
-    const L = v.config.wheelBaseM + 1.45, rad = Math.max(0.9, v.config.trackWidthM * 0.52);
+    const L = v.config.bodyLengthM ?? v.config.wheelBaseM + 1.45, rad = Math.min(L / 2, Math.max(0.45, (v.config.bodyWidthM ?? v.config.trackWidthM * 1.04) / 2));   // the model's real footprint
     const count = Math.max(3, Math.round(L / (rad * 1.2)));
     const fwd = CollisionWorld._fwd.set(0, 0, 1).applyQuaternion(v.quaternion);
     if (prev) {
@@ -277,7 +277,7 @@ export class CollisionWorld {
     // ---- vehicle vs vehicle: oriented boxes, impulses shared by mass and inertia (the other car is pushed and spun too)
     if (bodies.length) {
       const fq = CollisionWorld._fwd.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(fq.x, fq.z);
-      const me: CarBody = { id: -1, x: v.position.x, z: v.position.z, yaw, hl: v.config.wheelBaseM / 2 + 0.95, hw: v.config.trackWidthM / 2 + 0.14, vx: v.velocity.x, vz: v.velocity.z, w: v.angularVelocity.y, mass: v.config.massKg };
+      const me: CarBody = { id: -1, x: v.position.x, z: v.position.z, yaw, hl: (v.config.bodyLengthM ?? v.config.wheelBaseM + 1.9) / 2, hw: (v.config.bodyWidthM ?? v.config.trackWidthM + 0.28) / 2, vx: v.velocity.x, vz: v.velocity.z, w: v.angularVelocity.y, mass: v.config.massKg };
       for (const src of bodies) {
         const o: CarBody = { ...src };   // work on a copy: the caller applies the returned impulse to its own car
         if (Math.abs(o.x - me.x) > me.hl + o.hl + 2 || Math.abs(o.z - me.z) > me.hl + o.hl + 2) continue;

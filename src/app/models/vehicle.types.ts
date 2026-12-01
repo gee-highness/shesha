@@ -13,6 +13,10 @@ export interface VehicleArchetypeConfig {
   gearRatios: number[];
   finalDrive: number;
   wheelBaseM: number;
+  /** Real body length / width of the model (collision box); falls back to wheelbase-based estimates. */
+  bodyLengthM?: number;
+  bodyWidthM?: number;
+  bodyHeightM?: number;
   trackWidthM: number;
   suspensionRestLengthM: number;
   suspensionStiffness: number;

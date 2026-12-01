@@ -315,7 +315,7 @@ export class RaycastVehicle {
     new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(),
   ];
   private enforceGround(groundQuery: (x: number, z: number, y?: number) => { height: number; normal: THREE.Vector3; surfaceClass: number }, terrainHeight?: (x: number, z: number) => number): void {
-    const hl = this.config.wheelBaseM / 2 + 0.85, hw = this.config.trackWidthM / 2 + 0.05, low = -0.26, hb = this.config.wheelBaseM / 2;
+    const hl = this.config.bodyLengthM ? this.config.bodyLengthM / 2 - 0.08 : this.config.wheelBaseM / 2 + 0.85, hw = this.config.trackWidthM / 2 + 0.05, low = -0.26, hb = this.config.wheelBaseM / 2;
     let lift = 0;
     for (let i = 0; i < 8; i++) {
       const bumper = i >= 4, sx = i % 2 ? hw : -hw, sz = (i >> 1) % 2 ? (bumper ? -hl : -hb) : (bumper ? hl : hb);

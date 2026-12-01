@@ -31,7 +31,7 @@ export function carConfig(def: CarDef): VehicleArchetypeConfig {
   const cfg: VehicleArchetypeConfig = { ...a, name: def.name, tagline: def.blurb, suspensionStiffness: a.suspensionStiffness * m, suspensionDamping: a.suspensionDamping * m, ...s };
   {
     const w = wheelSpots(def.gen), z = carSize(def.gen);
-    cfg.wheelBaseM = w[0][2] - w[2][2]; cfg.trackWidthM = w[0][0] * 2;
+    cfg.wheelBaseM = w[0][2] - w[2][2]; cfg.trackWidthM = w[0][0] * 2; cfg.bodyLengthM = z.L; cfg.bodyWidthM = z.W; cfg.bodyHeightM = z.H;
     cfg.dragCoefficient = s.dragCoefficient ?? Math.max(0.3, (0.36 * z.W * z.H) / 2.2);   // physics uses a fixed 2.2 m2 frontal area
   }
   return cfg;

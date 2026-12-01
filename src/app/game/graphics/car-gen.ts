@@ -681,10 +681,38 @@ export function carStatic(kind: CarKind, col: number[], stripe?: number[]): THRE
   const g = mergeGeometries(parts)!; for (const p of parts) p.dispose(); g.computeBoundingSphere(); cache.set(key, g); return g;
 }
 
-/** Drivable / traffic vehicle: body mesh (paint + lamps) + spinning wheels. userData: car (detail group), wheels (rotate .x to spin). */
-export function makeCar(kind: CarKind, col: number[], stripe?: number[], mat: THREE.Material = carPaintMat, o?: PaintOpts): THREE.Group {
+/**
+ * The player's lamps, driven by the car's real state. The body's lamp group is split by lamp type (read from its colour) into small
+ * unlit meshes whose material colour is the brightness: tail/brake, left and right indicators, headlamps, reversing lamps, other.
+ */
+export function playerLamps(): { mat: THREE.MeshBasicMaterial; split(body: THREE.Mesh): void; set(head: number, brake: boolean, left: boolean, right: boolean, rev: boolean): void } {
+  const kinds = ['tail', 'indL', 'indR', 'head', 'rev', 'other'] as const;
+  const mats = Object.fromEntries(kinds.map((k) => [k, new THREE.MeshBasicMaterial({ vertexColors: true })])) as Record<(typeof kinds)[number], THREE.MeshBasicMaterial>;
+  const hidden = new THREE.MeshBasicMaterial({ visible: false });
+  return {
+    mat: hidden,
+    split(body) {
+      const g = body.geometry, grp = g.groups.find((q) => q.materialIndex === 1); if (!grp) return;
+      const P = g.attributes['position'], C = g.attributes['color'], buckets: Record<string, number[][]> = {};
+      for (let t = grp.start; t < grp.start + grp.count; t += 3) {
+        const r = C.getX(t), gg = C.getY(t), b = C.getZ(t); let cx = 0, cz = 0; for (let v = 0; v < 3; v++) { cx += P.getX(t + v); cz += P.getZ(t + v); }
+        const k = r > 0.5 && gg < 0.2 && b < 0.2 ? 'tail' : r > 0.9 && gg > 0.3 && gg < 0.8 && b < 0.2 ? (cx > 0 ? 'indL' : 'indR') : r > 0.8 && gg > 0.8 && b > 0.75 && b <= r ? (cz > 0 ? 'head' : 'rev') : 'other';
+        const l = (buckets[k] ??= [[], []]); for (let v = 0; v < 3; v++) { l[0].push(P.getX(t + v), P.getY(t + v), P.getZ(t + v)); l[1].push(C.getX(t + v), C.getY(t + v), C.getZ(t + v)); }
+      }
+      for (const [k, [pos, col]] of Object.entries(buckets)) {
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); lg.computeBoundingSphere();
+        const m = new THREE.Mesh(lg, mats[k as (typeof kinds)[number]]); m.name = 'lamp-' + k; body.add(m);
+      }
+    },
+    set(head, brake, left, right, rev) {
+      mats.head.color.setScalar(head === 0 ? 0.55 : head === 2 ? 1.6 : 1.15); mats.tail.color.setScalar(brake ? 1.8 : head ? 0.8 : 0.45);
+      mats.indL.color.setScalar(left ? 1.6 : 0.18); mats.indR.color.setScalar(right ? 1.6 : 0.18); mats.rev.color.setScalar(rev ? 1.4 : 0.15);
+    },
+  };
+}
+export function makeCar(kind: CarKind, col: number[], stripe?: number[], mat: THREE.Material = carPaintMat, o?: PaintOpts, lamps: THREE.Material = lampMat): THREE.Group {
   const g = new THREE.Group(), detail = new THREE.Group(); const s = SPECS[kind];
-  const body = new THREE.Mesh(carBody(kind, col, stripe, o), [mat, lampMat]); body.castShadow = true; detail.add(body);
+  const body = new THREE.Mesh(carBody(kind, col, stripe, o), [mat, lamps]); body.castShadow = true; detail.add(body);
   const wheels: THREE.Object3D[] = [];
   wheelSpots(kind).forEach(([x, y, z], i) => { const w = new THREE.Mesh(wheelOf(kind, Math.min(i, 3), false, o?.rim), wheelMat); w.position.set(x, y, z); w.castShadow = false; detail.add(w); wheels.push(w); });
   g.add(detail); g.userData['car'] = detail; g.userData['wheels'] = wheels; g.userData['paint'] = col; g.userData['size'] = s;
