@@ -6,7 +6,7 @@
 - v0.6.1: car-within-a-car fix, lamps, hitboxes, cameras, tree handoff, permanent `releases/latest` download links.
 - **M0 complete** (pushed): ped collision + knockdown (`scripts/shots/ped-hit.js`); render interpolation + uncapped fps (`App.fpsCap`, 0 = uncapped);
   CarFactory placeholder deleted; `colliders()` API removed, race AI avoids traffic `CarBody` boxes. `?bench` hook already existed.
-- **M1 lighting** (built + screenshot-verified; commit was blocked by the session permission check — see Notes):
+- **M1 lighting** (built, screenshot-verified, pushed in 7e6c111):
   `sun.ts` real solar position for Manzini (NOAA eqs, verified sunrise ~05:00 / sunset ~18:40 in Dec) + atmospheric sun colour;
   `sky.ts` Preetham sky (three `Sky` shader) with lit clouds, stars, moon, twilight glow, overcast greying, dark ground below horizon;
   sky PMREM is the only ambient (hemi + rim lights removed); AgX tone mapping + auto-exposure (wall-clock adaptation);
@@ -16,7 +16,7 @@
   Checks: `scripts/shots/times-of-day.js`, `scripts/shots/tiers.js`.
 
 ## Next
-1. Commit + push the M1 files (see `git status`), bump version to 0.7.0 (package.json, package-lock lines 3 & 9,
+1. Bump version to 0.7.0 (package.json, package-lock lines 3 & 9,
    android/app/build.gradle versionCode), HANDOFF entry, ask owner to merge + run Release `v0.7.0`.
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
 3. M2: PBR materials (KTX2), facades + interior mapping, road wear/decals, wet/water, grass/rocks (plan §2.2–2.4).
