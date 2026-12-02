@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type { WorldBuilder } from './world-builder';
 import { PedAvatars } from './ped-avatars';
+import type { CarBody } from '../physics/collision';
 
-interface Ped { pts: number[]; cum: number[]; len: number; s: number; dir: number; speed: number; off: number; side: number; phase: number; dodge: number; active: boolean; y: number; sw: number; bob: number; x: number; z: number; yaw: number; }
+interface Ped { pts: number[]; cum: number[]; len: number; s: number; dir: number; speed: number; off: number; side: number; phase: number; dodge: number; active: boolean; y: number; sw: number; bob: number; x: number; z: number; yaw: number;
+  /** knockdown: seconds left lying down (0 = upright), flight velocity, height above ground, fall angle (0..pi/2) and its direction */
+  down: number; vx: number; vy: number; vz: number; h: number; fall: number; fallDir: number; spin: number; }
 
 /** Pedestrians strolling the kerbside pavements near the player. Three instanced meshes (torso+head, two legs) = 3 draw calls. */
 export class Pedestrians {
@@ -26,7 +29,7 @@ export class Pedestrians {
     this.legR = new THREE.InstancedMesh(leg, this.legL.material, count);
     for (const im of [this.torso, this.legL, this.legR]) { im.frustumCulled = false; im.count = 0; scene.add(im); }
     for (let i = 0; i < count; i++) this.torso.setColorAt(i, new THREE.Color(Pedestrians.SHIRTS[i % Pedestrians.SHIRTS.length]));
-    for (let i = 0; i < count; i++) this.peds.push({ pts: [], cum: [], len: 0, s: 0, dir: 1, speed: 1.3, off: 3, side: 1, phase: Math.random() * 6, dodge: 0, active: false, y: 0, sw: 0, bob: 0, x: 0, z: 0, yaw: 0 });
+    for (let i = 0; i < count; i++) this.peds.push({ pts: [], cum: [], len: 0, s: 0, dir: 1, speed: 1.3, off: 3, side: 1, phase: Math.random() * 6, dodge: 0, active: false, y: 0, sw: 0, bob: 0, x: 0, z: 0, yaw: 0, down: 0, vx: 0, vy: 0, vz: 0, h: 0, fall: 0, fallDir: 0, spin: 0 });
   }
 
   /** Debug: active pedestrian positions. */
@@ -45,7 +48,7 @@ export class Pedestrians {
       const s = Math.random() * len, off = way.w / 2 + (way.c <= 2 ? 1.5 : 1.15), side = Math.random() < 0.5 ? 1 : -1;
       const [x, z] = this.at(pts, cum, s, off * side); const d = Math.hypot(x - px, z - pz);
       if (d < 25 || d > 160 || !this.world.onPavement(x, z)) continue;
-      Object.assign(p, { x, z, pts, cum, len, s, dir: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.7, off, side, dodge: 0, active: true });
+      Object.assign(p, { x, z, pts, cum, len, s, dir: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.7, off, side, dodge: 0, active: true, down: 0, h: 0, fall: 0 });
       return true;
     }
     return false;
@@ -58,8 +61,69 @@ export class Pedestrians {
     return [ax + (bx - ax) * t - tz * lat, az + (bz - az) * t + tx * lat, tx, tz];
   }
 
-  /** Call every frame with the player's car position, velocity (m/s). */
-  update(dt: number, px: number, pz: number, vx: number, vz: number): void {
+  /** People knocked down so far (debug / wanted level later). */
+  public hits = 0;
+  private static R = 0.3; private static MASS = 75;
+
+  /**
+   * Circle (person) vs oriented box (car). Returns the push-out normal (box -> person) and depth, or null.
+   */
+  private static touch(c: CarBody, x: number, z: number): { nx: number; nz: number; pen: number } | null {
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = fz, rz = -fx, dx = x - c.x, dz = z - c.z;
+    const u = dx * fx + dz * fz, v = dx * rx + dz * rz, R = Pedestrians.R;
+    if (Math.abs(u) > c.hl + R || Math.abs(v) > c.hw + R) return null;
+    const cu = Math.max(-c.hl, Math.min(c.hl, u)), cv = Math.max(-c.hw, Math.min(c.hw, v)), qu = u - cu, qv = v - cv, d = Math.hypot(qu, qv);
+    if (d > 1e-4) { if (d >= R) return null; return { nx: (qu * fx + qv * rx) / d, nz: (qu * fz + qv * rz) / d, pen: R - d }; }
+    const eu = c.hl - Math.abs(u), ev = c.hw - Math.abs(v);   // centre inside the box: leave by the nearest face
+    return eu < ev ? { nx: fx * Math.sign(u || 1), nz: fz * Math.sign(u || 1), pen: eu + R } : { nx: rx * Math.sign(v || 1), nz: rz * Math.sign(v || 1), pen: ev + R };
+  }
+
+  /**
+   * Cars vs people. A car moving into a person faster than a stroll knocks them down (thrown along the car's motion, tumbling),
+   * slower it just shoves them aside. Returns the impulse (N s) the people put back into each car, keyed by body id.
+   */
+  private collide(cars: CarBody[]): Map<number, { jx: number; jz: number }> {
+    const out = new Map<number, { jx: number; jz: number }>();
+    for (const p of this.peds) {
+      if (!p.active || p.h > 0.05) continue;
+      for (const c of cars) {
+        if (Math.abs(p.x - c.x) > c.hl + 1 || Math.abs(p.z - c.z) > c.hl + 1) continue;
+        const t = Pedestrians.touch(c, p.x, p.z); if (!t) continue;
+        const rvx = c.vx + c.w * (p.z - c.z) - p.vx, rvz = c.vz - c.w * (p.x - c.x) - p.vz;   // car surface velocity at the person, relative
+        const vn = -(rvx * t.nx + rvz * t.nz);                                                // closing speed (car moving into the person)
+        p.x += t.nx * t.pen; p.z += t.nz * t.pen;
+        if (vn > 2.2) {
+          const sp = Math.hypot(c.vx, c.vz), k = 1.15;                                        // thrown a little faster than the car, mostly forward
+          p.vx = c.vx * k + t.nx * vn * 0.35; p.vz = c.vz * k + t.nz * vn * 0.35; p.vy = Math.min(7, 1.2 + sp * 0.28);
+          p.down = 5 + Math.random() * 3; p.fallDir = Math.atan2(p.vx, p.vz); p.spin = (Math.random() - 0.5) * 6; p.h = 0.06; p.dodge = 0; this.hits++;
+          const j = Pedestrians.MASS * vn * 1.1, prev = out.get(c.id) ?? { jx: 0, jz: 0 };
+          out.set(c.id, { jx: prev.jx + t.nx * j, jz: prev.jz + t.nz * j });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Airborne / lying-down person: ballistic flight, ground friction, then stand back up and walk on. */
+  private tumble(p: Ped, dt: number): void {
+    const g = this.world.groundHeightAt(p.x, p.z, 1e3);
+    if (p.down > 0) {
+      p.vy -= 9.81 * dt; p.h += p.vy * dt; p.x += p.vx * dt; p.z += p.vz * dt; p.yaw += p.spin * dt * (p.h > 0 ? 1 : 0.1);
+      if (p.h <= 0) { p.h = 0; p.vy = p.vy < -2 ? -p.vy * 0.25 : 0; const f = Math.max(0, 1 - dt * 4.5); p.vx *= f; p.vz *= f; p.spin *= f; }
+      p.fall = Math.min(Math.PI / 2, p.fall + dt * 5);
+      if (p.h === 0 && Math.hypot(p.vx, p.vz) < 0.3) p.down = Math.max(0, p.down - dt);
+    } else p.fall = Math.max(0, p.fall - dt * 2.5);   // getting up
+    p.y = g + p.h;
+    if (p.down <= 0 && p.fall <= 0) {    // back on their feet: rejoin the nearest point of their pavement
+      p.down = 0; p.vx = p.vz = p.vy = 0; p.h = 0; p.fall = 0;
+      let best = 1e9, bs = p.s; for (let s = 0; s <= p.len; s += 1) { const [x, z] = this.at(p.pts, p.cum, s, p.off * p.side), d = (x - p.x) ** 2 + (z - p.z) ** 2; if (d < best) { best = d; bs = s; } }
+      if (best > 30 * 30) p.active = false; p.s = bs; p.dodge = 0.6;
+    }
+  }
+
+  /** Call every frame with the player's car position, velocity (m/s), and every car body (player first) for collisions. Returns impulses per car id. */
+  update(dt: number, px: number, pz: number, vx: number, vz: number, cars: CarBody[] = []): Map<number, { jx: number; jz: number }> {
+    const hitOut = this.collide(cars);
     this.timer += dt; const spawnNow = this.timer > 0.25; if (spawnNow) this.timer = 0;
     const speed = Math.hypot(vx, vz); let n = 0, spawned = 0; const near: { id: number; x: number; y: number; z: number; yaw: number; phase: number; amount: number; d: number }[] = [];
     const slots = Math.min(this.count, this.peds.length);
@@ -67,6 +131,7 @@ export class Pedestrians {
       const p = this.peds[i];
       if (p.active) { const d = Math.hypot(p.x - px, p.z - pz); if (d > 190) p.active = false; }
       if (!p.active) { if (spawnNow && spawned < 2 && this.spawn(p, px, pz)) spawned++; else continue; }
+      if (p.down > 0 || p.h > 0 || p.fall > 0) { this.tumble(p, dt); if (p.fall > 0 || p.h > 0) continue; }
       // dodge: step away from the road when a fast car is close
       const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz);
       const threat = speed > 4 && d < 14 && (dx * vx + dz * vz) < 0 ? 1 : 0;
@@ -84,6 +149,13 @@ export class Pedestrians {
     near.sort((a, b) => a.d - b.d); const drawn = this.avatars.place(near.slice(0, this.avatars.size));
     for (let i = 0; i < slots; i++) {
       const p = this.peds[i]; if (!p.active || drawn.has(i)) continue; const { x, z, sw, bob } = p, y = p.y;
+      if (p.fall > 0) {   // knocked down: whole figure pivots at the feet, falling along its flight direction
+        this.q.setFromAxisAngle(this.v.set(Math.cos(p.fallDir), 0, -Math.sin(p.fallDir)), p.fall).multiply(new THREE.Quaternion().setFromEuler(this.e.set(0, p.yaw, 0)));
+        this.torso.setMatrixAt(n, this.m.compose(this.v.set(x, y + 0.12, z), this.q, this.one));
+        const hip = this.v.set(0, 0.86, 0).applyQuaternion(this.q).add(new THREE.Vector3(x, y + 0.12, z));
+        this.legL.setMatrixAt(n, this.m.compose(hip, this.q, this.one)); this.legR.setMatrixAt(n, this.m.compose(hip, this.q, this.one));
+        n++; continue;
+      }
       this.q.setFromEuler(this.e.set(0, p.yaw, 0));
       this.torso.setMatrixAt(n, this.m.compose(this.v.set(x, y + bob, z), this.q, this.one));
       const hip = (side: number) => this.m.compose(this.v.set(x + Math.cos(p.yaw) * 0.11 * side, y + 0.86 + bob, z - Math.sin(p.yaw) * 0.11 * side), new THREE.Quaternion().setFromEuler(this.e.set(sw * 0.7 * -side, p.yaw, 0, 'YXZ')), this.one);
@@ -92,6 +164,7 @@ export class Pedestrians {
     }
     for (const im of [this.torso, this.legL, this.legR]) { im.count = n; im.instanceMatrix.needsUpdate = true; }
     if (this.torso.instanceColor) this.torso.instanceColor.needsUpdate = true;
+    return hitOut;
   }
 }
 

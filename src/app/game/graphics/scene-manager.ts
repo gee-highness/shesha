@@ -334,7 +334,13 @@ export class SceneManager {
     this.signals?.update(dt);
     this.updateDynamicEmitters(vehicle);
     this.roadTraffic?.update(dt, vehicle.position.x, vehicle.position.z);
-    this.pedestrians?.update(dt, vehicle.position.x, vehicle.position.z, vehicle.velocity.x, vehicle.velocity.z);
+    if (this.pedestrians) {   // people collide with the player's car and every other car; the player's car feels the hit
+      const fq = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), cfg = vehicle.config;
+      const me: CarBody = { id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq.x, fq.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: vehicle.angularVelocity.y, mass: cfg.massKg };
+      const imp = this.pedestrians.update(dt, vehicle.position.x, vehicle.position.z, vehicle.velocity.x, vehicle.velocity.z, [me, ...this.carBodies()]).get(-1);
+      if (imp) { vehicle.velocity.x -= imp.jx / cfg.massKg; vehicle.velocity.z -= imp.jz / cfg.massKg; }
+      (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['pedHits'] = () => this.pedestrians?.hits;
+    }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
     this.weather.update(dt, vehicle.position, this.windKmh);
     this.skyClock += dt; this.sky.update(this.cameraRig.camera.position, this.sunDirSky, this.pal, this.skyClock, this.skyCover, this.skyGloom, this.weather.lightning * 0.5);
