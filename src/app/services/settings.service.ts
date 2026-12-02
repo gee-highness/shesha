@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
-export type QualityTier = 'AUTO' | 'HIGH' | 'MED' | 'LOW';
-const ORDER: QualityTier[] = ['AUTO', 'HIGH', 'MED', 'LOW'];
+export type QualityTier = 'AUTO' | 'ULTRA' | 'HIGH' | 'MED' | 'LOW';
+const ORDER: QualityTier[] = ['AUTO', 'ULTRA', 'HIGH', 'MED', 'LOW'];
 
 /** User graphics preferences, persisted locally. */
 @Injectable({ providedIn: 'root' })

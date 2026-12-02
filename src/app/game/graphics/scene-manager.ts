@@ -6,6 +6,10 @@ import { SLOT, LAMP, setEmitter, clearEmitter } from './lamp-light';
 import { Race, RacePose } from './race';
 import type { RoadGraph } from '../road-graph';
 import { Sky, skyPalette, SkyPalette } from './sky';
+import { solarDirection, moonDirection, sunlight, dayOfYear } from './sun';
+import { installHeightFog, heightFog } from './height-fog';
+import { PostStack, PostTier } from './post-stack';
+import { ShadowRig } from './shadow-rig';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -19,18 +23,13 @@ let graded = false;
 /** One global colour grade patched into three's output chunk: saturation + contrast, then posterise with ordered dither (flat, printed, retro bands). */
 function applyStyleGrade(): void {
   if (graded) return; graded = true;
-  THREE.ShaderChunk.colorspace_fragment += STYLE ? `
+  if (!STYLE) return;   // the clean look is graded by the post stack's LUT; only the chunky-pixel style posterises in the material
+  THREE.ShaderChunk.colorspace_fragment += `
   {
     vec3 sc = gl_FragColor.rgb; float sl = dot(sc, vec3(0.299, 0.587, 0.114));
     sc = mix(vec3(sl), sc, 1.24); sc = (sc - 0.5) * 1.08 + 0.5;
     float dth = fract(dot(floor(gl_FragCoord.xy), vec2(0.7548776662, 0.5698402910)));
     gl_FragColor.rgb = clamp(floor(sc * 13.0 + dth) / 13.0, 0.0, 1.0);
-  }` : `
-  { // clean look: gentle filmic grade (richer colour, deeper mid-tone contrast) + a whisper of dither against banding in sky gradients
-    vec3 sc = gl_FragColor.rgb; float sl = dot(sc, vec3(0.299, 0.587, 0.114));
-    sc = mix(vec3(sl), sc, 1.16); sc = mix(sc, sc * sc * (3.0 - 2.0 * sc), 0.32);
-    float dth = fract(dot(floor(gl_FragCoord.xy), vec2(0.7548776662, 0.5698402910))) - 0.5;
-    gl_FragColor.rgb = clamp(sc + dth / 255.0, 0.0, 1.0);
   }`;
 }
 import { AssetLibrary } from './asset-library';
@@ -73,7 +72,6 @@ export class SceneManager {
 
   // Lighting & Sky
   private sunLight!: THREE.DirectionalLight;
-  private hemiLight!: THREE.HemisphereLight;
 
   // Software GL detection flag
   public isSoftwareGl = false;
@@ -85,9 +83,15 @@ export class SceneManager {
   private weather!: Weather;
   private quality: QualityTier = 'AUTO';
   private windKmh = 12;
-  private baseDaylight = 1;
+  private baseDaylight = 1; private tmpV = new THREE.Vector3();
   private neo = false; private moon!: THREE.DirectionalLight; private sunDirSky = new THREE.Vector3(0, 1, 0);
-  private sky!: Sky; private envScene!: THREE.Scene; private rim!: THREE.DirectionalLight; private envRT?: THREE.WebGLRenderTarget; private envKey = ''; private envT = 0;
+  private sky!: Sky; private envScene!: THREE.Scene;
+  private moonDir = new THREE.Vector3(0, 1, 0); private sunCol = new THREE.Color(); private fogBase = new THREE.Color(); private turbidity = 4; private skyNight = 0; private targetExposure = 1; private exposure = 1; private lastRenderT = 0;
+  /** Debug: current and target exposure. */
+  public get exposureInfo(): [number, number] { return [this.exposure, this.targetExposure]; }
+  /** Sun strength at noon (three units) and the exposure key: together they set the day's brightness. */
+  static SUN_K = 5.5; static EXPOSURE_KEY = 1.5;
+  private envRT?: THREE.WebGLRenderTarget; private envKey = ''; private envT = 0;
   private pal: SkyPalette = { zenith: new THREE.Color(), horizon: new THREE.Color(), sun: new THREE.Color(), sunI: 1, day: 1 }; private skyClock = 0; private skyCover = 0.55; private skyGloom = 0;
   private govTimer = 0;
 
@@ -132,7 +136,7 @@ export class SceneManager {
     const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints ?? 0) > 1;
     this.isMobile = mobile;
     if (location.search.includes('hq')) this.isSoftwareGl = false; // force full quality on a software renderer (screenshots)
-    applyStyleGrade();
+    applyStyleGrade(); installHeightFog();
     this.renderer = new THREE.WebGLRenderer({
       antialias: (!this.isSoftwareGl && !mobile), // MSAA off on phones (tile-GPU cost); resolution scaling carries the quality instead
       powerPreference: 'high-performance',
@@ -143,11 +147,11 @@ export class SceneManager {
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     // Studio PBR reflections for car paint, chrome, glass, and wet tarmac
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -163,11 +167,7 @@ export class SceneManager {
     // Procedural stylized sky replaces the HDRI: background + image-based lighting both come from it
     this.sky = new Sky(this.scene); this.scene.background = null;
     this.envScene = new THREE.Scene(); this.envScene.add(this.sky.envMesh);
-    this.moon = new THREE.DirectionalLight(0x8fa8ff, 0); this.scene.add(this.moon); this.rim = new THREE.DirectionalLight(0x9ab8ff, 0.0); this.rim.position.set(-200, 120, -300); this.scene.add(this.rim);
-
-    // Warm African sunlight
-    this.hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x854d0e, 0.9);
-    this.scene.add(this.hemiLight);
+    this.moon = new THREE.DirectionalLight(0x9fb4ff, 0); this.scene.add(this.moon);   // the sky (baked to the environment map) is the only ambient light
 
     // Sun directional light with soft shadows
     this.sunLight = new THREE.DirectionalLight(0xfef08a, 2.8);
@@ -186,7 +186,7 @@ export class SceneManager {
     this.scene.add(this.sunLight);
 
     // African distance fog blending mountains into the sky
-    this.scene.fog = new THREE.FogExp2(0xcdd8dc, 0.00022);
+    heightFog(this.scene);
     this.makeHills();
   }
 
@@ -259,7 +259,6 @@ export class SceneManager {
     const wb = this.worldBuilder, mark = wb.markMat, asph = wb.asphMat;
     if (mark) { mark.emissive.setRGB(0.1, 0.9, 1.0); mark.emissiveMap = this.neo ? mark.map : null; mark.emissiveIntensity = this.neo ? 0.55 : 0; mark.needsUpdate = true; }
     if (asph) { asph.color.setScalar(this.neo ? 0.55 : 1); asph.needsUpdate = true; }
-    this.hemiLight.color.set(this.neo ? 0xa9c8ff : 0xbae6fd); this.hemiLight.groundColor.set(this.neo ? 0x4a3024 : 0x854d0e);
     if (!this.neo && wb.city) wb.city.neo.value = 0;
   }
 
@@ -277,9 +276,9 @@ export class SceneManager {
 
   /** Re-bake the image-based lighting from the sky when its look has changed (throttled; a PMREM of a 50 m dome is cheap). */
   private refreshEnvironmentMap(): void {
-    const now = performance.now(); const key = `${Math.round(this.sunDirSky.y * 8)}|${this.skyGloom.toFixed(1)}|${this.neo ? 1 : 0}`;
-    if (key === this.envKey && this.envRT) return; if (now - this.envT < 4000 && this.envRT) return; this.envKey = key; this.envT = now;
-    this.sky.update(new THREE.Vector3(), this.sunDirSky, this.pal, this.skyClock, this.skyCover, this.skyGloom, 0);
+    const now = performance.now(); const key = `${Math.round(this.sunDirSky.y * 30)}|${Math.round(Math.atan2(this.sunDirSky.x, this.sunDirSky.z) * 6)}|${this.skyGloom.toFixed(1)}|${this.neo ? 1 : 0}`;
+    if (key === this.envKey && this.envRT) return; if (now - this.envT < 1500 && this.envRT) return; this.envKey = key; this.envT = now;
+    this.sky.update(new THREE.Vector3(), this.sunDirSky, this.moonDir, this.skyNight, this.skyClock, this.skyCover, this.skyGloom, 0, this.turbidity);
     const pm = new THREE.PMREMGenerator(this.renderer); const rt = pm.fromScene(this.envScene, 0, 0.1, 100); pm.dispose();
     this.scene.environment = rt.texture; this.envRT?.dispose(); this.envRT = rt;
   }
@@ -287,28 +286,33 @@ export class SceneManager {
   public updateEnvironment(env: WorldEnvironmentState): void {
     this.windKmh = env.windSpeedKmh; this.weather.set(env.weather);
     this.roadTraffic?.setHour(env.timeOfDayHours);
-    const elev = Math.sin(((env.timeOfDayHours - 6) / 24) * 2 * Math.PI);   // true solar elevation, not clamped by the env service
-    const sd = new THREE.Vector3(env.sunPosition[0], 0, env.sunPosition[2]).normalize(); sd.x *= Math.sqrt(Math.max(0.0001, 1 - elev * elev)); sd.z *= Math.sqrt(Math.max(0.0001, 1 - elev * elev)); sd.y = elev;
-    this.sunDirSky.copy(sd);
-    const gloomK = env.weather === 'TROPICAL_RAIN' ? 0.18 : env.weather === 'OVERCAST' ? 0.45 : env.weather === 'MIST' ? 0.55 : 1;
-    this.skyGloom = 1 - gloomK; this.skyCover = env.weather === 'SUNNY' ? 0.5 : env.weather === 'MIST' ? 0.7 : 0.95;
-    const pal = skyPalette(sd.y, gloomK, this.neo, this.pal);
-    const day = pal.day * (this.neo ? 0.92 : 1);
-    const gloom = 0.45 + 0.55 * gloomK;
-    // sun: warm key from the palette; shadows from it only when it is above the horizon
+    // real sun for Manzini at this clock time and today's date; its colour/strength after the atmosphere drives every light
+    const sd = solarDirection(env.timeOfDayHours, dayOfYear(new Date()), this.sunDirSky); moonDirection(sd, this.moonDir);
+    const w = env.weather, gloomK = w === 'TROPICAL_RAIN' ? 0.18 : w === 'OVERCAST' ? 0.4 : w === 'MIST' ? 0.55 : 1;
+    this.skyGloom = 1 - gloomK; this.skyCover = w === 'SUNNY' ? 0.35 : w === 'MIST' ? 0.6 : 0.92;
+    this.turbidity = w === 'SUNNY' ? 3.6 : w === 'MIST' ? 9 : w === 'OVERCAST' ? 6 : 7;
+    const pal = skyPalette(sd.y, gloomK, this.neo, this.pal), day = pal.day;
+    const sun = sunlight(sd.y, this.turbidity, this.sunCol);
     this.sunLight.position.set(sd.x * 400, Math.max(40, sd.y * 400), sd.z * 400);
-    this.sunLight.color.copy(pal.sun); this.sunLight.intensity = pal.sunI * (sd.y > -0.02 ? 1 : 0) * gloom * gloom * (this.neo ? 0.88 : 1);
-    // ambient: sky colour above, warm bounce below; cool rim light opposite the sun for the stylised edge glow
-    this.hemiLight.color.copy(pal.zenith).lerp(new THREE.Color(1, 1, 1), 0.82);   // skylight is nearly white: walls must not turn blue this.hemiLight.groundColor.copy(pal.horizon).multiplyScalar(0.42).lerp(new THREE.Color(0.35, 0.26, 0.2), 0.3);
-    const dark = Math.pow(day, 1.4); this.hemiLight.intensity = 0.045 + 0.85 * dark;                 // nights are properly dark: only faint moonlight
-    this.moon.intensity = (1 - dark) * (sd.y < 0.05 ? 0.22 : 0) * gloom; this.moon.position.set(-sd.x * 300, 200, -sd.z * 300);
-    this.rim.position.set(-sd.x * 300, 120, -sd.z * 300); this.rim.color.copy(pal.zenith).lerp(new THREE.Color(0.7, 0.8, 1), 0.5); this.rim.intensity = (0.03 + 0.4 * dark) * (this.neo ? 2 : 1);
-    this.renderer.toneMappingExposure = 0.98 + 0.1 * (1 - day);
+    this.sunLight.color.copy(sun.color); this.sunLight.intensity = SceneManager.SUN_K * sun.intensity * gloomK * gloomK;
+    const night = 1 - THREE.MathUtils.smoothstep(sd.y, -0.2, -0.04); this.skyNight = night;
+    this.moon.intensity = night * 0.09 * (0.3 + 0.7 * gloomK); this.moon.position.copy(this.moonDir).multiplyScalar(300);
+    this.scene.environmentIntensity = 0.6;
+    // auto-exposure target from a model of the scene illuminance (sun on the ground + sky dome), adapted slowly in render()
+    const E = this.sunLight.intensity * Math.max(0.05, sd.y) + 1.1 * THREE.MathUtils.smoothstep(sd.y, -0.2, 0.35) * (0.45 + 0.55 * gloomK) + 0.012;
+    this.targetExposure = THREE.MathUtils.clamp(SceneManager.EXPOSURE_KEY / Math.pow(E, 0.82), 0.12, 5.5);   // <1 power: nights stay darker than noon
     const daylight = Math.max(0.06, day);
-    this.baseDaylight = daylight; this.scene.environmentIntensity = 0.04 + 0.5 * dark;   // sky reflections for paint and glass without tinting every matt wall blue
+    this.baseDaylight = 1;
     if (this.worldBuilder.city) { this.worldBuilder.city.night.value = THREE.MathUtils.clamp(1 - (daylight - 0.06) / 0.3, 0, 1); this.worldBuilder.city.neo.value += ((this.neo ? 1 : 0) - this.worldBuilder.city.neo.value) * 0.5; }
     this.worldBuilder.setNightGlow?.(this.worldBuilder.city ? this.worldBuilder.city.night.value : 0);
-    if (this.scene.fog) { const f = this.scene.fog as THREE.FogExp2; f.color.copy(pal.horizon).multiplyScalar(0.55 + 0.45 * daylight); f.density = Math.max(env.fogDensity * 0.4 * (this.neo ? 1.4 : 1), 0.00105); } // floor: hides the cut-off distance (~65% haze at 700 m)
+    // height fog: valley haze by weather, coloured by the light it scatters (sky blue, warmed by a low sun, grey when overcast)
+    const f = heightFog(this.scene);
+    f.near = (w === 'MIST' ? 0.0035 : w === 'TROPICAL_RAIN' ? 0.0016 : w === 'OVERCAST' ? 0.0007 : 0.00032) * (this.neo ? 1.3 : 1);
+    f.far = w === 'MIST' ? 1 / 45 : 1 / 140;
+    const lit = THREE.MathUtils.smoothstep(sd.y, -0.12, 0.25);
+    this.fogBase.setRGB(0.5, 0.63, 0.84).lerp(sun.color, (0.25 + 0.5 * (1 - THREE.MathUtils.clamp(sd.y * 3, 0, 1))) * lit).multiplyScalar(0.62 * lit + 0.012);
+    this.fogBase.lerp(new THREE.Color(0.5, 0.53, 0.57).multiplyScalar(0.55 * lit + 0.012), 1 - gloomK);
+    this.post?.setGrade(sd.y, this.skyGloom, this.neo);
     this.refreshEnvironmentMap();
 
     // Wet road puddles and mirror reflections
@@ -326,7 +330,7 @@ export class SceneManager {
     if (!this.vehicleMeshGroup || !this.vehicleParts) return;
 
     this.worldBuilder.update(vehicle.position.x, vehicle.position.z);
-    { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
+    { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['exposure'] = () => this.exposureInfo; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
     this.signals?.update(dt);
     this.updateDynamicEmitters(vehicle);
     this.roadTraffic?.update(dt, vehicle.position.x, vehicle.position.z);
@@ -339,10 +343,11 @@ export class SceneManager {
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
     this.weather.update(dt, vehicle.position, this.windKmh);
-    this.skyClock += dt; this.sky.update(this.cameraRig.camera.position, this.sunDirSky, this.pal, this.skyClock, this.skyCover, this.skyGloom, this.weather.lightning * 0.5);
-    if (this.weather.lightning > 0.01) this.scene.environmentIntensity = this.baseDaylight + this.weather.lightning * 1.2;
+    this.skyClock += dt; this.sky.update(this.cameraRig.camera.position, this.sunDirSky, this.moonDir, this.skyNight, this.skyClock, this.skyCover, this.skyGloom, this.weather.lightning * 0.5, this.turbidity);
+    this.scene.environmentIntensity = 0.6 + this.weather.lightning * 1.2;
     const clouds = this.worldBuilder.streets?.clouds;
     if (clouds) {
+      clouds.visible = false;   // the physical sky draws its own lit clouds
       clouds.position.set(vehicle.position.x, 0, vehicle.position.z);
       for (const c of clouds.children) { c.position.x += dt * 6; if (c.position.x > 4500) c.position.x -= 9000; }
     }
@@ -445,8 +450,8 @@ export class SceneManager {
     if (STYLE) { this.applyStyleRes(); this.cameraRig.setAspect(this.container.clientWidth / Math.max(1, this.container.clientHeight)); return; }
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
-    this.renderer.setSize(w, h);
-    this.cameraRig.setAspect(w / h);
+    this.renderer.setSize(w, h); this.syncPost();
+    this.cameraRig.setAspect(w / h); this.shadowRig?.aspectChanged();
   }
 
   /** Dynamic resolution: hold ~50 fps by trading pixel ratio (never below 0.5x, never above the device cap). */
@@ -467,7 +472,7 @@ export class SceneManager {
     if (Math.abs(ad - this.autoDetail) > 0.001) { this.autoDetail = ad; this.worldBuilder.setDetailScale(this.tierDetail * ad); }
     if (!STYLE && Math.abs(pr - this.pixelRatio) > 0.001) {
       this.pixelRatio = pr; this.renderer.setPixelRatio(pr);
-      this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+      this.renderer.setSize(this.container.clientWidth, this.container.clientHeight); this.syncPost();
     }
   }
 
@@ -493,16 +498,20 @@ export class SceneManager {
     this.quality = q;
     const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
     const devCap = this.isSoftwareGl ? 1 : this.isMobile ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
-    const cap = q === 'HIGH' ? Math.min(dpr, 2) : q === 'MED' ? Math.min(devCap, 1) : q === 'LOW' ? Math.min(devCap, 0.7) : devCap;
+    const cap = q === 'HIGH' || q === 'ULTRA' ? Math.min(dpr, 2) : q === 'MED' ? Math.min(devCap, 1) : q === 'LOW' ? Math.min(devCap, 0.7) : devCap;
     this.maxPixelRatio = cap; this.pixelRatio = Math.min(this.pixelRatio, cap);
-    if (q === 'HIGH' || q === 'LOW') this.pixelRatio = cap;
+    if (q === 'HIGH' || q === 'ULTRA' || q === 'LOW') this.pixelRatio = cap;
     this.renderer.setPixelRatio(this.pixelRatio); this.renderer.setSize(this.container.clientWidth, this.container.clientHeight); this.applyStyleRes();
-    const shadows = !this.isSoftwareGl && (q === 'HIGH' || (q === 'AUTO' && !this.isMobile));
+    const sw = this.isSoftwareGl && !location.search.includes('hq');
+    const tier: PostTier = STYLE || sw ? 'LOW' : q === 'AUTO' ? (this.isMobile ? 'MED' : 'HIGH') : q === 'ULTRA' ? 'ULTRA' : q;
+    (this.post ??= new PostStack(this.renderer, this.scene, this.cameraRig.camera)).setTier(tier); this.postTier = tier; this.syncPost();
+    (this.shadowRig ??= new ShadowRig(this.scene, this.cameraRig.camera, this.sunLight)).setCascades(sw || this.isMobile && q !== 'ULTRA' ? 0 : q === 'ULTRA' ? 4 : q === 'HIGH' || q === 'AUTO' ? 3 : 0);
+    const shadows = !this.isSoftwareGl && (q === 'HIGH' || q === 'ULTRA' || (q === 'AUTO' && !this.isMobile));
     if (shadows !== this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.enabled = shadows; this.sunLight.castShadow = shadows; this.worldBuilder.shadowsOn = shadows;
       this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true)); });
     }
-    this.sunLight.shadow.mapSize.set(q === 'HIGH' ? 4096 : 2048, q === 'HIGH' ? 4096 : 2048); this.sunLight.shadow.map?.dispose(); (this.sunLight.shadow as { map: unknown }).map = null;
+    this.sunLight.shadow.mapSize.setScalar(q === 'ULTRA' || q === 'HIGH' ? 4096 : 2048); this.sunLight.shadow.map?.dispose(); (this.sunLight.shadow as { map: unknown }).map = null;
     if (this.blob) this.blob.visible = !shadows; else if (!shadows) this.makeBlobShadow();
     this.pedFraction = q === 'LOW' ? 0.3 : q === 'MED' ? 0.65 : 1; this.pedestrians?.setCount(this.pedFraction);
     LAMP.uLampN.value = q === 'LOW' ? 14 : q === 'MED' || (q === 'AUTO' && this.isMobile) ? 22 : 24;
@@ -510,6 +519,8 @@ export class SceneManager {
     this.tierDetail = q === 'LOW' ? 0.5 : q === 'MED' ? 0.75 : 1; this.worldBuilder.setDetailScale(this.tierDetail * this.autoDetail);
   }
   public get qualityTier(): QualityTier { return this.quality; }
+  private post?: PostStack; public postTier: PostTier = 'LOW'; private shadowRig?: ShadowRig;
+  private syncPost(): void { const c = this.post?.composer; if (c) { c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(this.container.clientWidth, this.container.clientHeight); } }
 
   public get fps(): number { return Math.round(1000 / Math.max(1, this.frameMs)); }
   public get resolution(): number { return this.pixelRatio; }
@@ -518,9 +529,16 @@ export class SceneManager {
   public topView: { x: number; z: number; h: number } | null = null;
   public render(dtMs = 16): void {
     this.govern(dtMs);
-    if (this.hills) { const c = this.cameraRig.camera.position; this.hills.position.set(c.x, c.y - 20, c.z); const f = this.scene.fog as THREE.FogExp2 | null; if (f) this.hillMat.color.copy(f.color).multiplyScalar(0.7).lerp(new THREE.Color(0.3, 0.4, 0.46), 0.35); }
+    { // eye adaptation (~2 s time constant) and fog in-scatter brightening when looking towards the sun
+      const now = performance.now(), real = this.lastRenderT ? Math.min(1000, now - this.lastRenderT) : dtMs; this.lastRenderT = now;   // wall-clock: slow frames still adapt on time
+      const k = 1 - Math.exp(-real / 1500); this.exposure += (this.targetExposure - this.exposure) * k; this.renderer.toneMappingExposure = this.exposure;
+      const f = this.scene.fog as THREE.Fog | null, cam = this.cameraRig.camera;
+      if (f) { const fw = cam.getWorldDirection(this.tmpV), mu = Math.max(0, fw.dot(this.sunDirSky)), g = Math.pow(mu, 6) * 0.6 * (1 - this.skyGloom); f.color.copy(this.fogBase).lerp(this.sunCol, g * 0.5).multiplyScalar(1 + g); }
+      if (this.hills && f) { const c = cam.position; this.hills.position.set(c.x, c.y - 20, c.z); this.hillMat.color.copy(f.color).multiplyScalar(0.7).lerp(new THREE.Color(0.3, 0.4, 0.46), 0.35); }
+    }
     if (this.topView) { const c = this.cameraRig.camera, t = this.topView; c.up.set(0, 0, -1); c.position.set(t.x, this.worldBuilder.calculateRawTerrainHeight(t.x, t.z) + t.h, t.z); c.lookAt(t.x, c.position.y - 100, t.z); c.fov = 50; c.updateProjectionMatrix(); }
-    this.renderer.render(this.scene, this.cameraRig.camera);
+    this.shadowRig?.update(dtMs);
+    if (!this.post?.render()) this.renderer.render(this.scene, this.cameraRig.camera);
   }
 
   public captureSnapshotPng(): string {
