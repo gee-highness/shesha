@@ -41,7 +41,6 @@ import { RemotePlayers } from './remote-players';
 import { NavMarkers } from './nav-markers';
 import type { Route } from '../road-graph';
 import type { PeerState } from '../../services/multiplayer.service';
-import { CarFactory } from './car-factory';
 import { RaycastVehicle } from '../physics/raycast-vehicle';
 import { VehicleArchetypeConfig, VisualCustomization } from '../../models/vehicle.types';
 import { WorldEnvironmentState } from '../../models/world.types';
@@ -70,7 +69,7 @@ export class SceneManager {
   public graphProvider?: () => RoadGraph | undefined;
   private signals?: TrafficSignals;
   private pedFraction = 1;
-  private vehicleParts!: ReturnType<typeof CarFactory.createVehicleMesh>;
+  private vehicleParts?: { root: THREE.Group; wheelLocal: THREE.Vector3[] };
 
   // Lighting & Sky
   private sunLight!: THREE.DirectionalLight;
@@ -195,18 +194,15 @@ export class SceneManager {
     if (this.vehicleMeshGroup) {
       this.scene.remove(this.vehicleMeshGroup);
     }
-    this.vehicleParts = CarFactory.createVehicleMesh(config, visuals);
-    this.vehicleMeshGroup = this.vehicleParts.root;
-    // The legacy placeholder body (box hull, its own wheels, spoiler, rig lamps) only carries the physics-side helpers (wheel nodes,
-    // headlight spots). It is never drawn: the generated model in modelHolder is the one and only car you see.
-    this.vehicleMeshGroup.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; }
-      if ((o as THREE.Light).isLight) { (o as THREE.Light).intensity = 0; o.visible = false; }   // its two always-on headlight spots + underglow (the rig's beam is the real headlight)
-    });
+    // One root for the generated car model, its lamp rig and beam. (The old box placeholder is gone: the model is the only car.)
+    const root = new THREE.Group(); root.name = 'VehicleRoot'; void visuals;
+    const hx = config.trackWidthM / 2, hz = config.wheelBaseM / 2;
+    this.vehicleParts = { root, wheelLocal: [new THREE.Vector3(-hx, 0, hz), new THREE.Vector3(hx, 0, hz), new THREE.Vector3(-hx, 0, -hz), new THREE.Vector3(hx, 0, -hz)] };
+    this.vehicleMeshGroup = root;
     this.scene.add(this.vehicleMeshGroup);
     this.buildLightRig(config.wheelBaseM, config.trackWidthM);
+    this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = false; });   // rig lamp boxes only drive state; the model's own lamps glow
     this.cameraRig.body = { L: config.bodyLengthM ?? config.wheelBaseM + 1.9, W: config.bodyWidthM ?? config.trackWidthM + 0.28, H: config.bodyHeightM ?? 1.4 };
-    this.vehicleMeshGroup.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.visible = false; o.userData['placeholder'] = true; } });
     this.modelWheels = [];
     this.modelTail = null;
     this.modelHolder = null;
@@ -371,44 +367,11 @@ export class SceneManager {
     this.sunLight.target.updateMatrixWorld();
 
 
-    // 2. Wheels: position, suspension compression, steering rotation, and rolling spin
+    // 2. Tyre smoke & dust at each skidding wheel's contact patch
     for (let i = 0; i < 4; i++) {
-      const wheelMesh = this.vehicleParts.wheels[i];
-      const w = vehicle.wheels[i];
-
-      // Suspension travel displacement
-      wheelMesh.position.y = 0.33 - w.compressionM;
-
-      // Steering angle on front wheels
-      if (w.isSteerable) {
-        wheelMesh.rotation.y = -vehicle.steerInput * THREE.MathUtils.degToRad(35);
-      }
-
-      // Wheel rolling rotation
-      const speedMs = vehicle.velocity.dot(this.fwdS.set(0, 0, 1).applyQuaternion(vehicle.quaternion));
-      wheelMesh.children[0].rotation.x += (speedMs / 0.33) * dt;
-
-      // Brake rotor thermal glow (>450°C glowing red-orange)
-      const rotor = this.vehicleParts.rotors[i];
-      const rotorMat = rotor.material as THREE.MeshStandardMaterial;
-      if (rotorMat) {
-        if (w.rotorTemperatureC > 450) {
-          const glowFactor = (w.rotorTemperatureC - 450) / 400;
-          rotorMat.emissive.set(0xff4500); // Glowing orange/red
-          rotorMat.emissiveIntensity = glowFactor * 2.5;
-        } else {
-          rotorMat.emissive.set(0x000000);
-          rotorMat.emissiveIntensity = 0;
-        }
-      }
-
-      // Tire smoke & dust emission
-      if (w.isSkidding) {
-        const contactPos = vehicle.position.clone().add(wheelMesh.position);
-        const isWet = this.worldBuilder.classifySurfaceAt(contactPos.x, contactPos.z, contactPos.y) === 11 && false;
-        const isDirt = [1, 4, 7, 10].includes(w.surfaceClass);
-        this.particleSystem.emitTireSmoke(contactPos, isWet, isDirt);
-      }
+      const w = vehicle.wheels[i]; if (!w.isSkidding) continue;
+      const contactPos = this.vehicleParts.wheelLocal[i].clone().applyQuaternion(vehicle.quaternion).add(vehicle.position);
+      this.particleSystem.emitTireSmoke(contactPos, false, [1, 4, 7, 10].includes(w.surfaceClass));
     }
 
     // 2a. Seat the real model on the actual surface: tyres touch the ground whatever the suspension is doing
@@ -435,23 +398,6 @@ export class SceneManager {
     }
     if (this.modelTail) this.modelTail.emissiveIntensity = (vehicle.brake > 0.1 || vehicle.handbrake) ? 4 : 0.2;
 
-    // 3. Active Aero Spoiler tilt
-    this.vehicleParts.spoiler.rotation.x = THREE.MathUtils.degToRad(vehicle.activeAeroAngleDeg);
-
-    // 4. Cockpit Steering wheel rotation
-    this.vehicleParts.steeringWheel.rotation.z = vehicle.steerInput * Math.PI * 1.5;
-
-    // 5. Brake lights activation
-    const isBraking = vehicle.brake > 0.1 || vehicle.handbrake;
-    for (const tl of this.vehicleParts.brakeLights) {
-      (tl.material as THREE.MeshBasicMaterial).color.set(isBraking ? 0xff0000 : 0x7f1d1d);
-    }
-
-    // 6. Backfire exhaust flames
-    const flameAlpha = vehicle.backfireTriggered ? 1.0 : 0.0;
-    (this.vehicleParts.exhaustFlameLeft.material as THREE.MeshBasicMaterial).opacity = flameAlpha;
-    (this.vehicleParts.exhaustFlameRight.material as THREE.MeshBasicMaterial).opacity = flameAlpha;
-
     // 7. Update particles
     this.particleSystem.update(dt);
   }
@@ -475,8 +421,6 @@ export class SceneManager {
     this.blob.scale.set(2.9, 1, 5.4); this.blob.renderOrder = 2; this.scene.add(this.blob);
   }
 
-  private baseColliders() { return [...(this.roadTraffic?.colliders() ?? [])]; }
-  public trafficColliders() { return [...this.baseColliders(), ...(this.race?.colliders() ?? []), ...(this.remotes?.colliders() ?? [])]; }
   /** Draw / move the other online players (called every frame while connected). */
   public syncRemotes(states: Map<number, PeerState>, dt: number): void { (this.remotes ??= new RemotePlayers(this.scene)).update(states, dt, performance.now()); }
   /** Surface height under a vehicle (sent to other players so their copy of our car sits on the road). */
@@ -486,7 +430,7 @@ export class SceneManager {
   /** Hand the impulses from the player's crashes to the cars that were hit. */
   public applyCarHits(hits: CarHit[]): void { for (const h of hits) { if (h.id < 2000) this.roadTraffic?.applyHit(h); else if (h.id < 3000) this.race?.hit(h.id, h.speed); } }
   public hitTraffic(id: number, impact: number): void { if (id >= 3000) return; if (id >= 2000) this.race?.hit(id, impact); else this.roadTraffic?.hit(id, impact); }
-  public raceUpdate(dt: number, p: RacePose): void { if (this.race?.active) this.race.update(dt, p, this.baseColliders()); }
+  public raceUpdate(dt: number, p: RacePose): void { if (this.race?.active) this.race.update(dt, p, this.roadTraffic?.bodies() ?? []); }
 
   /** Chunky-pixel mode: fixed internal height per tier, nearest-neighbour upscaled. Cheap on the GPU and part of the look. */
   private applyStyleRes(): void {

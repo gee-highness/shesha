@@ -3,7 +3,7 @@ import { makeCar, PAINTS, CarKind } from './car-gen';
 import * as THREE from 'three';
 import { AssetLibrary } from './asset-library';
 import type { WorldBuilder } from './world-builder';
-import { type DynamicCollider, type CarBody, type CarHit, boxContact, carImpulse, yawInertia } from '../physics/collision';
+import { type CarBody, type CarHit, boxContact, carImpulse, yawInertia } from '../physics/collision';
 import type { TrafficSignals } from './traffic-signals';
 import type { RoadGraph } from '../road-graph';
 
@@ -112,15 +112,6 @@ export class RoadTraffic {
     }
   }
 
-  /** Moving circles for the collision solver (3 per car along its heading). */
-  colliders(): DynamicCollider[] {
-    const out: DynamicCollider[] = [];
-    this.agents.forEach((a, id) => {
-      const hd = a.obj.userData['hd'] as [number, number] | undefined; if (!a.obj.visible || !hd) return;
-      for (const off of [-1.3, 0, 1.3]) out.push({ x: a.obj.position.x + hd[0] * off, z: a.obj.position.z + hd[1] * off, r: 1.0, vx: hd[0] * a.speed, vz: hd[1] * a.speed, mass: 1500, id });
-    });
-    return out;
-  }
   /** Headlight emitters for the nearest visible cars: position a few metres ahead of the bonnet. */
   nearestCars(px: number, pz: number, k: number): { x: number; y: number; z: number }[] {
     const o: { d: number; x: number; y: number; z: number }[] = [];
