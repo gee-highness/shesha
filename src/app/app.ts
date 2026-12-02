@@ -140,6 +140,9 @@ export class App implements AfterViewInit, OnDestroy {
   private lastTime = 0;
   private physicsAccumulator = 0;
   private readonly FIXED_STEP = 1 / 60; // 60 Hz fixed timestep
+  private prevPos = new THREE.Vector3(); private prevQuat = new THREE.Quaternion(); private curPos = new THREE.Vector3(); private curQuat = new THREE.Quaternion(); private interpolated = false;
+  /** 0 = uncapped (render at the display rate, physics interpolated); 30/60 = battery-saver caps. */
+  public fpsCap = 0;
 
   // Keyboard controls state
   private keySteerLeft = false;
@@ -264,7 +267,7 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   private loop = (now: number): void => {
-    if (this.lastTime > 0 && now - this.lastTime < 14) { this.animFrameId = requestAnimationFrame(this.loop); return; } // hold 60 fps on 90/120 Hz panels: even pacing, less heat
+    if (this.fpsCap && this.lastTime > 0 && now - this.lastTime < 1000 / this.fpsCap - 2) { this.animFrameId = requestAnimationFrame(this.loop); return; } // optional cap (battery saver); default uncapped
     if (!this.warmed && this.sceneManager.worldBuilder.ready) { this.warmed = true; this.sceneManager.warm(); }
     if (this.lastTime > 0) this.benchTick(now - this.lastTime);
     let tp = performance.now();
@@ -280,10 +283,16 @@ export class App implements AfterViewInit, OnDestroy {
       if (!this.sceneManager.worldBuilder.ready) this.physicsAccumulator = 0;
       let guard = 0;
       while (this.physicsAccumulator >= this.FIXED_STEP && guard++ < 4) {
+        this.prevPos.copy(this.vehicle.position); this.prevQuat.copy(this.vehicle.quaternion);
         this.stepPhysics(this.FIXED_STEP);
         this.physicsAccumulator -= this.FIXED_STEP;
       }
       if (this.physicsAccumulator > this.FIXED_STEP) this.physicsAccumulator = 0;
+      // render interpolation: draw the car between the last two physics states (smooth on 90/120/144 Hz panels)
+      const alpha = Math.min(1, this.physicsAccumulator / this.FIXED_STEP);
+      this.curPos.copy(this.vehicle.position); this.curQuat.copy(this.vehicle.quaternion);
+      if (this.prevPos.distanceToSquared(this.curPos) < 25) { this.vehicle.position.lerpVectors(this.prevPos, this.curPos, alpha); this.vehicle.quaternion.slerpQuaternions(this.prevQuat, this.curQuat, alpha); }
+      this.interpolated = true;
       tp = this.mark('physics', tp);
 
       // Day-Night environment tick
@@ -356,6 +365,7 @@ export class App implements AfterViewInit, OnDestroy {
         this.mp.sendPose(this.vehicle, this.sceneManager.groundUnder(this.vehicle), fl, now);
       }
       if (this.mp.states.size || this.mp.status() === 'online') this.sceneManager.syncRemotes(this.mp.states, frameDelta);
+      if (this.interpolated) { this.vehicle.position.copy(this.curPos); this.vehicle.quaternion.copy(this.curQuat); this.interpolated = false; }   // physics continues from its own state
       tp = this.mark('sync(world,traffic,wheels)', tp);
 
       // Push telemetry snapshot to Angular UI at ~20 Hz
