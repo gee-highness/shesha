@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output } from '@angular/core';
+import { SettingsService } from '../../services/settings.service';
 
 interface Row { k: string; a: string }
 @Component({
@@ -21,6 +22,13 @@ interface Row { k: string; a: string }
             <table class="w-full">@for (r of map; track r.k) { <tr class="border-b border-white/5"><td class="py-1 pr-3 font-mono text-cyan-200 whitespace-nowrap">{{ r.k }}</td><td class="py-1 text-zinc-300">{{ r.a }}</td></tr> }</table>
           </section>
         </div>
+        <h3 class="text-amber-300 font-bold uppercase text-xs tracking-wider mt-5 mb-2">Accessibility</h3>
+        <div class="flex flex-wrap gap-2 text-xs">
+          <button class="rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="st.setText(st.textScale() >= 1.4 ? 0.9 : st.textScale() < 1 ? 1 : st.textScale() + 0.2)">Text size {{ (st.textScale() * 100).toFixed(0) }}%</button>
+          <button class="rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="st.toggleContrast()">High contrast: {{ st.contrast() ? 'on' : 'off' }}</button>
+          <button class="rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="st.toggleReduce()">Reduce camera motion: {{ st.reduceMotion() ? 'on' : 'off' }}</button>
+          <button class="rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="st.cycleCvd()">Colour-vision filter: {{ st.cvd() }}</button>
+        </div>
         <p class="text-[11px] text-zinc-500 mt-4">Hold <b>Share / View</b> as a modifier for the second layer. Press Share alone for telemetry.</p>
       </div>
     </div>
@@ -28,6 +36,7 @@ interface Row { k: string; a: string }
 })
 export class HelpComponent {
   closeModal = output<void>();
+  st = inject(SettingsService);
   readonly pad: Row[] = [
     { k: 'Left stick', a: 'Steer' }, { k: 'Right stick', a: 'Look around (eases back to centre)' }, { k: 'R3', a: 'Recentre view' }, { k: 'L3', a: 'Horn (hold)' },
     { k: 'R2 / L2', a: 'Accelerate / brake & reverse' }, { k: 'R1 / L1', a: 'Gear up / down · on foot: R1 fires' }, { k: 'Cross while stopped', a: 'Start a mission at an amber beacon' },

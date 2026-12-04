@@ -390,7 +390,7 @@ export class App implements AfterViewInit, OnDestroy {
       }
       { const h = Math.round(this.sceneManager.damage.health), hh = this.hudComponent; if (hh && hh.carHealth() !== h) hh.carHealth.set(h); }
       { const fpz = this.foot?.active ? this.foot.pos : this.vehicle.position, cls = wbAmb(this.sceneManager.worldBuilder, fpz.x, fpz.z); this.audioService.ambientTick(frameDelta, this.nightFactor > 0.5, cls, this.sceneManager.pedestrians?.witnesses(fpz.x, fpz.z, 25) ?? 0); }
-      this.aimTick(); this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
+      this.aimTick(); this.sceneManager.cameraRig.reduceMotion = this.settings.reduceMotion(); this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
       this.missionTick(frameDelta);
       if (!this.foot?.active)
       this.sceneManager.cameraRig.update(

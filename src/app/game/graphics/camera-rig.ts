@@ -25,8 +25,10 @@ export class CameraRig {
   /** x,y in -1..1 (stick) per frame. */
   /** Crash shake amplitude in metres; decays on its own. */
   public shake = 0;
+  /** Accessibility: no crash shake. */
+  public reduceMotion = false;
   public applyShake(dt: number): void {
-    if (this.shake < 0.004) { this.shake = 0; return; }
+    if (this.shake < 0.004 || this.reduceMotion) { this.shake = 0; return; }
     const a = this.shake; this.camera.position.x += (Math.random() - 0.5) * a; this.camera.position.y += (Math.random() - 0.5) * a; this.camera.position.z += (Math.random() - 0.5) * a;
     this.shake *= Math.exp(-7 * dt);
   }
