@@ -29,6 +29,56 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'wanted', text: 'Get a 2-star wanted level', n: 2, t: 180 },
       { kind: 'clear', text: 'Lose the police', t: 420 },
     ] },
+
+  // ---- Act II (Matsapha / Kwaluseni): bigger runs, more heat
+  { id: 'mkt', name: 'Market Day', giver: 'Gogo Dube', start: 'ngwane_park', reward: 1100, after: 'heat',
+    brief: 'Gogo Dube has stock for three stalls and no driver. Ngwane Park to Moneni, then Kwaluseni, before the traders pack up.',
+    steps: [
+      { kind: 'goto', text: 'Take the stock to Moneni', at: 'moneni', r: 35, inCar: true, t: 300 },
+      { kind: 'goto', text: 'Then on to Kwaluseni', at: 'kwaluseni', r: 35, inCar: true, t: 360 },
+    ] },
+  { id: 'night', name: 'Night Shift', giver: 'Zodwa', start: 'matsapha', reward: 1400, after: 'mkt',
+    brief: 'A crate must reach the airport road before the shift changes. Rival crews know the route; expect company.',
+    steps: [
+      { kind: 'goto', text: 'Collect the crate at Kwaluseni', at: 'kwaluseni', r: 30, inCar: true, t: 300 },
+      { kind: 'wanted', text: 'Draw attention: reach 2 stars', n: 2, t: 240 },
+      { kind: 'goto', text: 'Deliver the crate to the airport', at: 'airport', r: 45, inCar: true, t: 420 },
+    ] },
+  { id: 'foot-job', name: 'Walk It Off', giver: 'Bab\' Dlamini', start: 'manzini', reward: 800, after: 'night',
+    brief: 'No wheels this time. A parcel in Fairview, on foot, and back again before anyone notices.',
+    steps: [
+      { kind: 'goto', text: 'Get out of the car (E)', at: [0, 0], r: 1e5, onFoot: true },
+      { kind: 'goto', text: 'Walk to Fairview', at: 'fairview', r: 60, onFoot: true, t: 900 },
+      { kind: 'goto', text: 'Walk back to Manzini', at: 'manzini', r: 60, onFoot: true, t: 900 },
+    ] },
+  { id: 'chase', name: 'Run Them Ragged', giver: 'Zodwa', start: 'matsapha', reward: 2200, after: 'foot-job',
+    brief: 'Zodwa wants the police chasing you around town while her crew moves. Get 3 stars, then lose them all.',
+    steps: [
+      { kind: 'wanted', text: 'Reach 3 stars', n: 3, t: 300 },
+      { kind: 'clear', text: 'Lose the police', t: 600 },
+    ] },
+  // ---- Act III (Eswatini wide): long hauls and finale
+  { id: 'haul1', name: 'The Long Road', giver: 'Bab\' Dlamini', start: 'manzini', reward: 1800, after: 'chase',
+    brief: 'Take the last of the family\'s money across the kingdom: Manzini to Matsapha to the airport, fast and clean.',
+    steps: [
+      { kind: 'goto', text: 'Matsapha first', at: 'matsapha', r: 35, inCar: true, t: 240 },
+      { kind: 'goto', text: 'Then the airport', at: 'airport', r: 45, inCar: true, t: 420 },
+    ] },
+  { id: 'getaway', name: 'Getaway', giver: 'Zodwa', start: 'airport', reward: 3000, after: 'haul1',
+    brief: 'The job is done and so is your luck. Get five stars on purpose, shake the helicopter and be back in Manzini.',
+    steps: [
+      { kind: 'wanted', text: 'Reach 4 stars', n: 4, t: 300 },
+      { kind: 'clear', text: 'Lose the police and the helicopter', t: 600 },
+      { kind: 'goto', text: 'Home to Manzini', at: 'manzini', r: 40, inCar: true, t: 600 },
+    ] },
+  { id: 'finale', name: 'Home Straight', giver: 'Bab\' Dlamini', start: 'manzini', reward: 5000, after: 'getaway',
+    brief: 'One last run, all the way round: Fairview, Ngwane Park, Matsapha, back to Manzini. Do it clean and the debts are gone.',
+    steps: [
+      { kind: 'goto', text: 'Fairview', at: 'fairview', r: 35, inCar: true, t: 240 },
+      { kind: 'goto', text: 'Ngwane Park', at: 'ngwane_park', r: 35, inCar: true, t: 300 },
+      { kind: 'goto', text: 'Matsapha', at: 'matsapha', r: 35, inCar: true, t: 300 },
+      { kind: 'goto', text: 'Back to Manzini', at: 'manzini', r: 35, inCar: true, t: 360 },
+    ] },
 ];
 
 export interface MissionCtx { x: number; z: number; onFoot: boolean; stars: number; hijacks: number; place: (k: string) => [number, number] | null }
