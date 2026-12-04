@@ -74,7 +74,7 @@ export class SceneManager {
   public onRoadKill?: () => void;
   /** Carjack the nearest traffic car (see RoadTraffic.take). */
   public takeTrafficCar(x: number, z: number, maxD: number) { return this.roadTraffic?.take(x, z, maxD) ?? null; }
-  private pedestrians?: Pedestrians;
+  public pedestrians?: Pedestrians;
   private fwdS = new THREE.Vector3(); private fpHidden = false; private fpT = 0; public race?: Race; private remotes?: RemotePlayers;
   public graphProvider?: () => RoadGraph | undefined;
   private signals?: TrafficSignals;

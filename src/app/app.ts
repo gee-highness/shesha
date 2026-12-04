@@ -42,6 +42,7 @@ import { CarSelectComponent } from './components/car-select/car-select.component
 import { CAR_CATALOG, DEFAULT_CAR, CarDef, carConfig } from './game/cars';
 import { PaintService, type CarPaint } from './services/paint.service';
 import { ProgressService } from './services/progress.service';
+import { RadioService } from './services/radio.service';
 import { ControllerSetupComponent } from './components/controller-setup/controller-setup.component';
 import { MultiplayerComponent } from './components/multiplayer/multiplayer.component';
 import { MultiplayerService, FLAG } from './services/multiplayer.service';
@@ -93,6 +94,7 @@ export class App implements AfterViewInit, OnDestroy {
   public tuningService = inject(TuningService);
   public paint = inject(PaintService);
   public progress = inject(ProgressService);
+  public radio = inject(RadioService);
   private paintKey = '';
   /** Repaint the car being driven whenever its paint job changes (garage or Tuning > Visuals); physics untouched. */
   private paintFx = effect(() => { const p = this.paint.currentPaint(), def = this.paint.current(); untracked(() => this.dressCar(def, p)); });
@@ -203,7 +205,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        foot: () => this.foot, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -387,6 +389,7 @@ export class App implements AfterViewInit, OnDestroy {
         }
       }
       { const h = Math.round(this.sceneManager.damage.health), hh = this.hudComponent; if (hh && hh.carHealth() !== h) hh.carHealth.set(h); }
+      { const fpz = this.foot?.active ? this.foot.pos : this.vehicle.position, cls = wbAmb(this.sceneManager.worldBuilder, fpz.x, fpz.z); this.audioService.ambientTick(frameDelta, this.nightFactor > 0.5, cls, this.sceneManager.pedestrians?.witnesses(fpz.x, fpz.z, 25) ?? 0); }
       this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
       this.missionTick(frameDelta);
       if (!this.foot?.active)
@@ -655,6 +658,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyE') { this.toggleFoot(); return; }
     if (event.code === 'KeyZ') { this.fireHeld = true; this.shoot(); return; }
     if (this.foot?.active) { const dg = /^Digit([1-9])$/.exec(event.code); if (dg && !this.raceSvc.menu()) { this.arsenal.select(+dg[1] - 1); return; } if (event.code === 'KeyR') { this.arsenal.reload(); return; } if (event.code === 'KeyC') { this.keyCrouch = !this.keyCrouch; return; } }
+    if (event.code === 'Backslash') { this.radio.cycle(); this.raceSvc.flash(this.radio.now(), 2500); return; }
     if (event.code === 'KeyU') { this.showPhone.update((v) => !v); return; }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { this.keySprint = true; return; }
     switch (event.code) {
@@ -911,3 +915,6 @@ export class App implements AfterViewInit, OnDestroy {
   public onTouchBrake(val: number): void { this.touchBrake = val; }
   public onTouchHandbrake(val: boolean): void { this.touchHandbrake = val; }
 }
+
+/** True away from town (grassy ground classes): more birdsong. */
+function wbAmb(wb: { classifySurfaceAt(x: number, z: number): number }, x: number, z: number): boolean { const c = wb.classifySurfaceAt(x, z); return c === 1 || c === 2 || c === 3 || c === 4; }

@@ -37,6 +37,13 @@
   weapon system `game/weapons.ts` (fists, pistol, SMG, shotgun, rifle: mags, reserve ammo, reload R, auto fire, digit keys / wheel / pad L1),
   phone **shop** (buy guns + ammo), weapon in HUD, officers return fire from 2 stars (3 vs cars). Check: `weapons.js`.
 
+- **M6 v1:** `graphics/wildlife.ts` cows/goats (scatter from fast cars + runners, road-kill), daytime bird flocks; traffic crawls for sirens;
+  people run from gunfire. Checks: `wildlife.js`, `soak.js <minutes>` (long run: errors / NaN / heap).
+- **M7 v1:** `graphics/car-damage.ts` vertex crush at the impact point, health + power loss, smoke <50 %, fire <20 %, wreck -> bill + tow;
+  phone Mechanic repairs. Check: `damage.js`.
+- **M10 v1:** `services/radio.service.ts` three generative stations (Backslash), DJ lines via speech synthesis; ambience (birds, crickets,
+  crowd murmur) in `AudioService.ambientTick`. Check: `radio.js`.
+
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.

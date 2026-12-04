@@ -34,6 +34,8 @@ export class AudioService {
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
 
+  /** The shared context + master bus (null until unlocked) for the radio and ambience. */
+  public bus(): { ctx: AudioContext; out: GainNode } | null { return this.ctx && this.masterGain && this.isUnlocked ? { ctx: this.ctx, out: this.masterGain } : null; }
   public unlockAudio(): void {
     if (this.isUnlocked) return;
     try {
@@ -391,6 +393,22 @@ export class AudioService {
       src.connect(lp).connect(g).connect(this.masterGain); src.start(t);
       this.playCollision(0.5 / (1 + dist / 30));
     } catch { return; }
+  }
+
+  private chirpT = 0;
+  /** Ambience: bird chirps by day (more away from town), a low crowd murmur near people. Call every frame. */
+  public ambientTick(dt: number, daylight: boolean, rural: boolean, peopleNear: number): void {
+    if (!this.ctx || !this.isUnlocked || this.isMuted()) return;
+    this.chirpT -= dt; if (this.chirpT > 0) return;
+    this.chirpT = (rural ? 0.8 : 2.5) + Math.random() * (rural ? 2.5 : 6);
+    const t = this.ctx.currentTime;
+    if (daylight) { const n = 2 + Math.floor(Math.random() * 3), base = 2200 + Math.random() * 1800; for (let i = 0; i < n; i++) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), s = t + i * 0.11; o.type = 'sine'; o.frequency.setValueAtTime(base, s); o.frequency.exponentialRampToValueAtTime(base * (1.2 + Math.random() * 0.5), s + 0.07);
+      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.05 * this.sfxVolume(), s + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, s + 0.09); o.connect(g).connect(this.masterGain!); o.start(s); o.stop(s + 0.1); } }
+    else { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'sine'; o.frequency.value = 3800 + Math.random() * 200;   // night: crickets
+      g.gain.setValueAtTime(0, t); for (let k = 0; k < 6; k++) { g.gain.setValueAtTime(0.018 * this.sfxVolume(), t + k * 0.07); g.gain.setValueAtTime(0, t + k * 0.07 + 0.035); } o.connect(g).connect(this.masterGain!); o.start(t); o.stop(t + 0.5); }
+    if (peopleNear > 3 && Math.random() < 0.4) { const n = Math.floor(this.ctx.sampleRate * 0.6), buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / n) * Math.PI);
+      const src = this.ctx.createBufferSource(), bp = this.ctx.createBiquadFilter(), g = this.ctx.createGain(); src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 450 + Math.random() * 250; bp.Q.value = 1.5; g.gain.value = 0.05 * this.sfxVolume(); src.connect(bp).connect(g).connect(this.masterGain!); src.start(t); }
   }
 
   /**
