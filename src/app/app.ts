@@ -37,6 +37,7 @@ import { Missions } from './game/missions';
 import { Arsenal, WEAPONS } from './game/weapons';
 import { Plane } from './game/plane';
 import { Boat } from './game/boat';
+import { Trailer } from './game/trailer';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -207,7 +208,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        plane: () => this.plane, boat: () => this.boat, chooseCar: (id: string) => { const d = CAR_CATALOG.find((c) => c.id === id); if (d) this.onChooseCar(d); return !!d; }, foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        trailer: () => this.trailer, plane: () => this.plane, boat: () => this.boat, chooseCar: (id: string) => { const d = CAR_CATALOG.find((c) => c.id === id); if (d) this.onChooseCar(d); return !!d; }, foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -568,6 +569,7 @@ export class App implements AfterViewInit, OnDestroy {
       return this.sceneManager.worldBuilder.queryGround(x, z, y);
     }, (x, z) => this.sceneManager.worldBuilder.calculateRawTerrainHeight(x, z));
 
+    if (this.trailer?.active) { const f = this.fwdS.set(0, 0, 1).applyQuaternion(this.vehicle.quaternion); this.trailer.update(this.vehicle.position, Math.atan2(f.x, f.z), this.vehicle.velocity, dt); }
     // Solid world: buildings, trees, poles and other cars
     const wb = this.sceneManager.worldBuilder;
     if (wb.ready) {
@@ -654,6 +656,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyY') { try { localStorage.setItem('shesha.style', localStorage.getItem('shesha.style') === '1' ? '0' : '1'); } catch { /* ignore */ } location.reload(); return; }
     if (event.code === 'KeyF') { this.hudComponent?.showFps.update((v) => !v); return; }
     if (event.code === 'Digit0') { this.toggleFlight(); return; }
+    if (event.code === 'Digit8' && !this.foot?.active) { this.toggleTrailer(); return; }
     if (event.code === 'Digit9' && !this.foot?.active) { this.toggleBoat(); return; }
     if (event.code === 'Tab' && this.foot?.active && this.arsenal) { event.preventDefault(); if (!this.hudComponent.wheel()) this.openWheel(); return; }
     if (event.code === 'KeyQ') { this.settings.cycleQuality(); return; }
@@ -788,6 +791,14 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   /** Fire the pistol along the camera's view (on foot; ~3 rounds a second). */
+  public trailer: Trailer | null = null;
+  /** Digit8: hitch / unhitch a trailer behind the car (physics: swings wide, wags, jackknifes in reverse, adds 700 kg of inertia). */
+  private toggleTrailer(): void {
+    if (this.plane?.active || this.boat?.active || this.foot?.active) return;
+    this.trailer ??= new Trailer(this.sceneManager.scene); const t = this.trailer, v = this.vehicle;
+    if (t.active) { t.detach(); v.towMassKg = 0; this.raceSvc.flash('Trailer unhitched.', 1500); return; }
+    const f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion); t.attach(v.position, Math.atan2(f.x, f.z), (v.config.bodyLengthM ?? v.config.wheelBaseM + 1.9) / 2 + 0.3); v.towMassKg = t.mass; this.raceSvc.flash('Trailer hitched: mind the corners, never reverse fast.', 3000);
+  }
   public boat: Boat | null = null;
   /** Digit9: launch a speedboat on open water within 220 m of the parked car; again near the shore to beach it and get the car back. */
   private toggleBoat(): void {

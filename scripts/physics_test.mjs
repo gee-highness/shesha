@@ -1,6 +1,6 @@
 // Headless physics benchmark. Build + run:
 import * as THREE from 'three';
-// Build + run: npx esbuild src/app/game/physics/raycast-vehicle.ts src/app/game/physics/collision.ts src/app/services/tuning.service.ts --bundle --platform=node --format=esm --outdir=.phys --tsconfig-raw='{"compilerOptions":{"experimentalDecorators":true}}' --external:@angular/core --external:three && node scripts/physics_test.mjs
+// Build + run: npx esbuild src/app/game/physics/raycast-vehicle.ts src/app/game/physics/collision.ts src/app/game/trailer.ts src/app/services/tuning.service.ts --bundle --platform=node --format=esm --outdir=.phys --tsconfig-raw='{"compilerOptions":{"experimentalDecorators":true}}' --external:@angular/core --external:three && node scripts/physics_test.mjs
 
 
 const { RaycastVehicle } = await import('../.phys/game/physics/raycast-vehicle.js');
@@ -181,5 +181,17 @@ const brakeDist = (v) => { v.velocity.set(0, 0, 27.78); v.throttle = 0; v.brake 
 { const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); b.pull = 0.12; a.velocity.set(0, 0, 25); b.velocity.set(0, 0, 25);
   for (let i = 0; i < 3 / DT; i++) { a.throttle = b.throttle = 0.3; a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
   check('bent steering pulls to one side', Math.abs(b.position.x) > Math.abs(a.position.x) + 1, `(drift ${b.position.x.toFixed(1)} m vs ${a.position.x.toFixed(1)} m in 3 s)`);
+}
+{ // trailer: straightens out when towed straight, swings inside the car's path in a turn, jackknifes in reverse
+  const { Trailer } = await import('../.phys/game/trailer.js'); const T = new THREE.Vector3(); const sim = (steerRate, speed, secs, a0 = 0) => {
+    const t = new Trailer({ add() {} }); let yaw = 0; const pos = new THREE.Vector3(0, 0, 0); t.attach(pos, yaw, 2.4); t.yaw = a0; let maxA = 0;
+    for (let i = 0; i < secs / DT; i++) { yaw += steerRate * DT; const vel = T.set(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed); pos.addScaledVector(vel, DT); t.update(pos, yaw, vel, DT); maxA = Math.max(maxA, Math.abs(t.angle)); }
+    return { angle: t.angle, maxA }; };
+  const straight = sim(0, 20, 8, 0.5), turn = sim(0.25, 12, 8), rev = sim(0.05, -4, 12, 0.02);
+  check('trailer straightens out towed straight', Math.abs(straight.angle) < 0.05, `(${straight.angle.toFixed(3)} rad from 0.5)`);
+  check('trailer trails inside a steady turn', Math.abs(turn.angle) > 0.05 && Math.abs(turn.angle) < 1.2, `(${turn.angle.toFixed(2)} rad)`);
+  check('trailer jackknifes when reversing and is clamped', rev.maxA > 1.0 && rev.maxA <= 1.46, `(max ${rev.maxA.toFixed(2)} rad)`);
+  const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); b.towMassKg = 700; a.throttle = b.throttle = 1; for (let i = 0; i < 5 / DT; i++) { a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
+  check('towing slows acceleration', kmh(b) < kmh(a) - 4, `(${kmh(b).toFixed(0)} vs ${kmh(a).toFixed(0)} km/h after 5 s)`);
 }
 console.log(fails2 ? `\nPHYSICS v2: ${fails2} FAILED` : '\nPHYSICS v2: all checks passed');

@@ -33,6 +33,8 @@ export class RaycastVehicle {
   public wind = new THREE.Vector3();
   /** Depth of water over the car body (m), seconds spent submerged, and a drowned (stalled) engine. */
   public waterDepth = 0; public drownT = 0; public engineDead = false;
+  /** Mass of a towed trailer (kg): slows acceleration and braking. */
+  public towMassKg = 0;
   /** Bent steering / damaged suspension: constant steering bias (-1..1 of full lock fraction, applied at speed). */
   public pull = 0;
   /** Burst a tyre (0..3 = FL FR RL RR). */
@@ -274,7 +276,7 @@ export class RaycastVehicle {
     this.updatePowertrain(dt, speedMs);
 
     // 5. Integrate Linear & Angular accelerations
-    const linearAccel = netForce.divideScalar(this.config.massKg);
+    const linearAccel = netForce.divideScalar(this.config.massKg + this.towMassKg * 0.85);   // a towed trailer adds inertia
     this.velocity.addScaledVector(linearAccel, dt);
 
     // Rigid-body rotation with a box inertia tensor (pitch, yaw, roll differ), solved in the body frame
