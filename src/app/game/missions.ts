@@ -102,8 +102,10 @@ export class Missions {
   available(): MissionDef[] { return MISSIONS.filter((m) => !this.passed.has(m.id) && (!m.after || this.passed.has(m.after))); }
   private pos(a: string | [number, number], ctx: MissionCtx): [number, number] | null { return typeof a === 'string' ? ctx.place(a) : a; }
 
-  start(m: MissionDef, ctx: MissionCtx): void { this.active = m; this.step = 0; this.j0 = ctx.hijacks; this.enter(ctx); this.onEvent?.({ e: 'start', m, text: m.brief }); }
-  fail(why: string): void { const m = this.active; if (!m) return; this.active = null; this.target = null; this.onEvent?.({ e: 'fail', m, text: why }); }
+  /** Checkpoints: a failed mission restarts at the step you had reached (multi-step missions only). */
+  private cp = new Map<string, number>();
+  start(m: MissionDef, ctx: MissionCtx): void { this.active = m; this.step = Math.min(this.cp.get(m.id) ?? 0, m.steps.length - 1); this.j0 = ctx.hijacks; this.enter(ctx); this.onEvent?.({ e: 'start', m, text: m.brief }); }
+  fail(why: string): void { const m = this.active; if (!m) return; if (this.step > 0 && m.steps[this.step].kind === 'goto' && !m.steps[this.step].onFoot) this.cp.set(m.id, this.step); this.active = null; this.target = null; this.onEvent?.({ e: 'fail', m, text: why }); }
 
   private enter(ctx: MissionCtx): void {
     const s = this.active!.steps[this.step]; this.timeLeft = s.t ?? 0;
@@ -136,7 +138,7 @@ export class Missions {
     }
     if (!done) return;
     if (++this.step < m.steps.length) { this.enter(ctx); return; }
-    this.passed.add(m.id); try { localStorage.setItem('shesha.missions', JSON.stringify([...this.passed])); } catch { /* ignore */ }
+    this.cp.delete(m.id); this.passed.add(m.id); try { localStorage.setItem('shesha.missions', JSON.stringify([...this.passed])); } catch { /* ignore */ }
     this.active = null; this.target = null; this.onEvent?.({ e: 'pass', m, text: `Mission passed: ${m.name}  +E${m.reward}` });
   }
 }
