@@ -49,7 +49,7 @@
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
 3. M2 rest: rocks, more vegetation species, KTX2 PBR sets. (Road wear done: world-space patches/cracks/oil on asphalt via `userData.wear`.)
 4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation; carjack keeps the stolen car's model (M7).
-5. M5 v3: weapon wheel UI, aim mode + lock-on, cover, roadblocks, police-station / hospital respawn points. (Helicopter at 4+ stars done: searchlight, keeps player seen within 160 m; scripts/shots/heli.js.)
+5. M5 v3: weapon wheel UI, aim mode + lock-on, cover, police-station / hospital respawn points. (Helicopter at 4+ stars done: searchlight, keeps player seen within 160 m; scripts/shots/heli.js.)
 6. M8 v2: more Act I-III missions (40-60), cutscene camera tracks, save-slot UI (slots 1-2 exist in the service), checkpoints.
 7. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 

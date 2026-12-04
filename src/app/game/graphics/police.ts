@@ -63,7 +63,7 @@ export class Police {
 
   constructor(private scene: THREE.Scene, private world: WorldBuilder, private graph: () => RoadGraph | undefined) {
     this.buildHeli();
-    for (let i = 0; i < MAX_UNITS; i++) {
+    for (let i = 0; i < MAX_UNITS + 4; i++) {
       const obj = makeCar('police', [0.96, 0.96, 0.95]); obj.visible = false; scene.add(obj);
       const size = (obj.userData['size'] as { L: number; W: number; H?: number } | undefined) ?? { L: 4.6, W: 1.8 };
       const bar: THREE.Mesh[] = [];
@@ -103,13 +103,30 @@ export class Police {
     }
     // spawn units up to the heat level
     const want = Math.min(MAX_UNITS, [0, 1, 2, 3, 4, 6][this.stars]);
-    this.spawnT -= dt;
-    if (this.spawnT <= 0 && this.units.filter((u) => u.active).length < want) { this.spawnT = 4; this.spawn(t); }
+    this.spawnT -= dt; this.blockT -= dt; if (this.blockT <= 0) { this.blockT = 22; if (this.stars >= 3) this.roadblock(t); }
+    if (this.spawnT <= 0 && this.units.filter((u) => u.active && u.stun < 1e8).length < want) { this.spawnT = 4; this.spawn(t); }
     this.drive(dt, t, true);
     // busted
     const pinned = this.units.some((u) => u.active && u.stun <= 0 && Math.hypot(u.x - t.x, u.z - t.z) < (t.onFoot ? 7.5 : 8) && u.speed < 3) && Math.hypot(t.vx, t.vz) < (t.onFoot ? 2.5 : 0.6);
     this.bustT = pinned ? this.bustT + dt : Math.max(0, this.bustT - dt * 2);
     if (this.bustT > (t.onFoot ? 2.5 : 4)) { this.busted++; this.onEvent?.('busted', this.stars); this.clear(); }
+  }
+
+  private blockT = 12; roadblocks = 0;
+  /** Roadblock (3+ stars, player in a car): two police cars parked across the road ~200 m ahead; they stay as solid obstacles. */
+  private roadblock(t: Target): void {
+    const sp = Math.hypot(t.vx, t.vz); if (t.onFoot || sp < 8) return;
+    const hx = t.vx / sp, hz = t.vz / sp, gx = t.x + hx * Math.min(260, Math.max(170, sp * 7)), gz = t.z + hz * Math.min(260, Math.max(170, sp * 7));
+    let best: { x: number; z: number; yaw: number; d: number } | null = null;
+    for (const wi of this.world.waysNear(gx, gz, 90)) { const w = this.world.roadWays[wi]; if (w.u || w.c > 6 || w.p.length < 4) continue;
+      for (let k = 0; k + 1 < w.p.length / 2; k++) { const x = w.p[k * 2] / 10, z = w.p[k * 2 + 1] / 10, d = Math.hypot(x - gx, z - gz), x1 = w.p[k * 2 + 2] / 10, z1 = w.p[k * 2 + 3] / 10;
+        if ((!best || d < best.d) && Math.hypot(x1 - x, z1 - z) > 3 && Math.hypot(x - t.x, z - t.z) > 120) best = { x, z, yaw: Math.atan2(x1 - x, z1 - z), d }; } }
+    if (!best || best.d > 90) return;
+    const free = this.units.filter((q) => !q.active); if (free.length < 2) return;
+    [-1, 1].forEach((side, n) => { const u = free[n], px = Math.cos(best!.yaw), pz = -Math.sin(best!.yaw);
+      u.x = best!.x + px * side * 2.3; u.z = best!.z + pz * side * 2.3; u.y = this.world.groundHeightAt(u.x, u.z); u.yaw = best!.yaw + Math.PI / 2 + side * 0.25; u.speed = 0; u.pts = []; u.i = 0; u.stun = 1e9; u.hp = 0; u.stuck = 0; u.sx = u.x; u.sz = u.z;
+      u.active = true; u.obj.visible = true; u.obj.position.set(u.x, u.y, u.z); u.obj.rotation.set(0, u.yaw, 0); });
+    this.roadblocks++;
   }
 
   private spawn(t: Target): void {
@@ -130,6 +147,7 @@ export class Police {
     this.units.forEach((u, k) => {
       if (!u.active) return;
       u.bar[0].material = chase ? (on ? this.red : this.off) : this.off; u.bar[1].material = chase ? (on ? this.off : this.blue) : this.off;
+      if (u.stun >= 1e8) { if (Math.hypot(u.x - t.x, u.z - t.z) > 380) { u.active = false; u.obj.visible = false; } return; }   // wrecked / roadblock: stays put as an obstacle
       if (u.stun > 0) { u.stun -= dt; u.speed = Math.max(0, u.speed - 12 * dt); }
       const gx = chase ? (this.seen ? t.x : this.lastKnown.x) : u.x + Math.sin(u.yaw) * 50, gz = chase ? (this.seen ? t.z : this.lastKnown.z) : u.z + Math.cos(u.yaw) * 50;
       const d = Math.hypot(gx - u.x, gz - u.z);
