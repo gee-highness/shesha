@@ -84,7 +84,9 @@ export class OnFoot {
       if (!this.grounded) { const drop = this.peakY - g; if (drop > 3.5) { this.hurt((drop - 3.5) * 14); this.downT = Math.min(3, 0.6 + drop * 0.15); } }   // fall damage past ~3.5 m
       this.pos.y = g; this.vy = 0; this.grounded = true; this.peakY = g;
     } else if (this.pos.y > g + 0.08) { if (this.grounded) this.peakY = this.pos.y; this.grounded = false; }
-    this.leanWall = this.world.collision.pushCircle(this.pos, R, this.pos.y);
+    const hitW = this.world.collision.pushCircle(this.pos, R, this.pos.y);
+    this.leanWall = hitW || this.world.collision.pushCircle({ x: this.pos.x, z: this.pos.z }, R + 0.2, this.pos.y);   // touching or within 20 cm
+    this.inCover = this.leanWall && this.crouching;   // crouch against a wall/prop = cover (incoming fire -65%)
     for (const c of cars) if (OnFoot.pushBox(this.pos, R, c)) {
       const sp = Math.hypot(c.vx, c.vz);
       if (sp > 3 && this.downT <= 0) { this.hurt(sp * 4.5); this.downT = 2.5; this.vx = c.vx * 0.8; this.vz = c.vz * 0.8; this.vy = Math.min(6, sp * 0.3); this.grounded = false; }   // run over: thrown along the car's path
@@ -95,10 +97,10 @@ export class OnFoot {
   }
 
   /** Take damage; at 0 the player "wastes" and respawns (handled by the app via `wasted`). */
-  hurt(n: number): void { this.health = Math.max(0, this.health - n); if (!this.health) this.wasted = true; }
+  hurt(n: number): void { if (this.inCover) n *= 0.35; this.health = Math.max(0, this.health - n); if (!this.health) this.wasted = true; }
   wasted = false;
   /** Mantle / vault state and counters. */
-  climbT = 0; climbs = 0; vaults = 0; private leanWall = false; private climbFrom = new THREE.Vector3(); private climbTo = new THREE.Vector3();
+  inCover = false; climbT = 0; climbs = 0; vaults = 0; private leanWall = false; private climbFrom = new THREE.Vector3(); private climbTo = new THREE.Vector3();
 
   /** Circle out of an oriented car box. */
   static pushBox(p: { x: number; z: number }, r: number, c: CarBody): boolean {

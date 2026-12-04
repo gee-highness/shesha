@@ -53,6 +53,7 @@
 
 - Trailer (Digit8): hitch physics (swing, wag, jackknife) + towed mass; test in physics suite.
 
+- M5 cover: crouch against wall/prop (within 20 cm) = inCover, hurt() x0.35, HUD shows COVER. Tested scripts/shots/cover.js. No cover-to-cover moves/blind fire yet.
 - M4 vault/mantle (on-foot.ts): jump into a ledge = vault (vaults++), blocked wall-high step + jump + W = mantle (climbs++). Tested: scripts/shots/vault.js (1.6 m ledge reached, vaults=1; mantle branch itself untested).
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).

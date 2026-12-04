@@ -373,7 +373,7 @@ export class App implements AfterViewInit, OnDestroy {
       if (this.foot?.active) {
         this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw();
         if (this.foot.wasted) { this.missions?.fail('Wasted.'); const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.respawnAt('manzini'); this.toggleFoot(true); }
-        const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina), ar = this.arsenal, wn = ar.def.melee ? ar.def.name : `${ar.def.name} ${ar.slot.mag}/${ar.slot.res}${ar.reloadT > 0 ? ' ⟳' : ''}`;
+        const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina), ar = this.arsenal, wn = (ar.def.melee ? ar.def.name : `${ar.def.name} ${ar.slot.mag}/${ar.slot.res}${ar.reloadT > 0 ? ' ⟳' : ''}`)+(this.foot.inCover ? " · COVER" : "");
         if (!hf || hf.health !== fh || hf.stamina !== fs || hf.weapon !== wn) this.hudComponent?.foot.set({ health: fh, stamina: fs, weapon: wn });
         this.sceneManager.cameraRig.body = this.foot.crouching ? { L: 0.6, W: 0.5, H: 1.2 } : { L: 0.6, W: 0.5, H: 1.75 };
       } else if (this.hudComponent?.foot()) this.hudComponent.foot.set(null);
