@@ -8,7 +8,7 @@ import type { TrafficSignals } from './traffic-signals';
 import type { RoadGraph } from '../road-graph';
 
 interface Crash { x: number; z: number; yaw: number; vx: number; vz: number; w: number; t: number }
-interface Agent { crash?: Crash; routed?: boolean; turn?: Float32Array; wT?: number; lift?: number; dzs: number[]; cruise: number; obj: THREE.Group; pts: number[]; seg: number; s: number; speed: number; w: number; cum: number[]; len: number; }
+interface Agent { pin?: number; lat?: number; latT?: number; slowT?: number; ovLead?: Agent; ovCount?: number; crash?: Crash; routed?: boolean; turn?: Float32Array; wT?: number; lift?: number; dzs: number[]; cruise: number; obj: THREE.Group; pts: number[]; seg: number; s: number; speed: number; w: number; cum: number[]; len: number; }
 
 /** Ambient traffic that drives the real OSM road geometry, on the left (Eswatini). */
 export class RoadTraffic {
@@ -180,6 +180,32 @@ export class RoadTraffic {
     if ((still && c.t > 6 && far > 45) || far > 700 || c.t > 90) this.respawn(a, px, pz);
   }
 
+  pair: Agent[] = []; pairInfo() { const [A, B] = this.pair; return A && B ? { Aspd: +A.speed.toFixed(1), Bspd: +B.speed.toFixed(1), gap: +(A.s - B.s).toFixed(1), slowT: +(B.slowT ?? 0).toFixed(1), w: +B.w.toFixed(1), lat: B.lat, latT: B.latT, Bseg: B.seg, Aseg: A.seg, cr: +B.cruise.toFixed(1), tn: B.turn ? +B.turn[Math.min(B.seg + 1, B.turn.length - 1)].toFixed(2) : null, Bpts: B.pts === A.pts } : null; }
+  overtakes = 0;
+  /** Test hook: make the n nearest routed cars crawl so followers are forced to overtake. */
+  debugSlow(px: number, pz: number, _n: number): number {
+    const l = this.agents.filter((a) => a.routed && a.pts.length && a.obj.visible && !a.crash).sort((a, b) => Math.hypot(a.obj.position.x - px, a.obj.position.z - pz) - Math.hypot(b.obj.position.x - px, b.obj.position.z - pz));
+    const A = l[0], B = l[1]; if (!A || !B) return 0;
+    A.cruise = 3; A.pin = 3; A.speed = 3; A.w = Math.max(A.w, 8);                       // crawling leader on a wide road
+    B.pts = A.pts; B.cum = A.cum; B.len = A.len; B.dzs = A.dzs; B.turn = A.turn; B.seg = A.seg; B.s = Math.max(0, A.s - 14); B.speed = 12; B.cruise = 16; B.pin = undefined; B.w = A.w; B.lat = 0; B.latT = 0; B.slowT = 0;
+    this.pair = [A, B]; return A.w;
+  }
+  debugLat(): number[] { return this.agents.filter((a) => a.latT).map((a) => +(a.lat ?? 0).toFixed(2)); }
+  /** True when no oncoming or crossing car occupies the passing lane ahead of `a` (scale shortens the look-ahead when already out). */
+  private laneClear(a: Agent, hd: [number, number], scale = 1): boolean {
+    const look = (45 + a.speed * 4) * scale;
+    for (const o of this.agents) {
+      if (o === a || !o.obj.visible || !o.pts.length) continue;
+      const ox = o.obj.position.x - a.obj.position.x, oz = o.obj.position.z - a.obj.position.z, ah = ox * hd[0] + oz * hd[1];
+      if (ah < -8 || ah > look + o.speed * 3) continue;
+      const oh = o.obj.userData['hd'] as [number, number] | undefined; if (!oh) continue;
+      const lat = -ox * hd[1] + oz * hd[0];
+      if (oh[0] * hd[0] + oh[1] * hd[1] < 0.3 && Math.abs(lat) < 5.5 + (ah < 0 ? 0 : 0)) return false;   // oncoming (or crossing) in the way
+      if (o !== a.ovLead && Math.abs(lat - 3) < 2.2 && ah > -6 && ah < 25) return false;               // someone already out there
+    }
+    return true;
+  }
+
   update(dt: number, px: number, pz: number): void {
     this.timer += dt; this.proxN = 0;
     const up = this.upV;
@@ -197,14 +223,26 @@ export class RoadTraffic {
       const hd = a.obj.userData['hd'] as [number, number] | undefined;
       let blocked = false;
       if (hd) { const ahead = -(hx * hd[0] + hz * hd[1]), side = Math.abs(-hx * hd[1] + hz * hd[0]); blocked = ahead > 0 && ahead < 14 + a.speed * 0.8 && side < 2.4; }
-      let want = a.cruise;
+      let want = a.pin ?? a.cruise, leader: Agent | null = null;
       if (hd) { // follow the vehicle ahead: keep a 2 s gap, match its speed, queue nose-to-tail at a stop
         for (const o of this.agents) {
           if (o === a || !o.obj.visible || !o.pts.length) continue; const ox = o.obj.position.x - a.obj.position.x, oz = o.obj.position.z - a.obj.position.z;
           const ah = ox * hd[0] + oz * hd[1]; if (ah <= 0 || ah > 12 + a.speed * 2.2) continue; if (Math.abs(-ox * hd[1] + oz * hd[0]) > 1.9) continue;
           const oh = o.obj.userData['hd'] as [number, number] | undefined; if (oh && oh[0] * hd[0] + oh[1] * hd[1] < 0.3) continue;   // oncoming or crossing traffic is not a leader
-          want = Math.min(want, Math.max(0, o.speed + (ah - 7 - a.speed * 0.9) * 0.7));
+          want = Math.min(want, Math.max(0, o.speed + (ah - 7 - a.speed * 0.9) * 0.7)); leader = o;
         }
+      }
+      // overtaking: stuck behind a slow car on a road wide enough for it, nothing oncoming -> pull out, pass, tuck back in
+      if (a.routed && hd) {
+        if (!a.latT) {
+          a.slowT = leader && leader.speed < a.cruise * 0.8 && a.speed > 0.8 && a.w >= 5.5 && !(a.turn && a.turn[Math.min(a.seg + 1, a.turn.length - 1)] > 0.4) ? (a.slowT ?? 0) + dt : Math.max(0, (a.slowT ?? 0) - dt);
+          if (leader && (a.slowT ?? 0) > 3 && this.laneClear(a, hd)) { a.latT = 3.1; a.ovLead = leader; a.slowT = 0; this.overtakes++; }
+        } else {
+          const ol = a.ovLead; let done = !ol || !ol.pts.length;
+          if (ol) { const ox = ol.obj.position.x - a.obj.position.x, oz = ol.obj.position.z - a.obj.position.z; if (ox * hd[0] + oz * hd[1] < -9) done = true; }
+          if (done || !this.laneClear(a, hd, 0.6)) { a.latT = 0; a.ovLead = undefined; } else want = Math.max(want, Math.min(a.cruise * 1.2, (ol?.speed ?? 0) + 6));
+        }
+        const dl = (a.latT ?? 0) - (a.lat ?? 0); a.lat = (a.lat ?? 0) + Math.sign(dl) * Math.min(Math.abs(dl), 1.6 * dt);
       }
       if (a.routed && a.turn) { // slow for the bend or junction turn coming up (comfortable ~2.5 m/s2 lateral)
         const nx = Math.min(a.seg + 1, a.turn.length - 1), dn = a.cum[nx] - a.s, ang = a.turn[nx];
@@ -219,7 +257,7 @@ export class RoadTraffic {
       const x0 = a.pts[i * 2], z0 = a.pts[i * 2 + 1], x1 = a.pts[i * 2 + 2], z1 = a.pts[i * 2 + 3];
       const L = Math.hypot(x1 - x0, z1 - z0) || 1, t = (a.s - a.cum[i]) / L, dx = (x1 - x0) / L, dz = (z1 - z0) / L;
       if (a.routed) { a.wT = (a.wT ?? 0) - dt; if (a.wT <= 0) { a.wT = 0.7 + Math.random() * 0.4; const wy = this.world.roadAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t); if (wy) { a.w += (wy.w - a.w) * 0.6; a.lift = this.world.roadLift(wy.c); const lim = wy.ms ? (wy.ms * 0.95) / 3.6 : wy.c <= 2 ? 18 : wy.c <= 4 ? 13 : 9; a.cruise += (Math.min(lim, (wy.c <= 2 ? 15 : 9) + (ai % 7)) - a.cruise) * 0.5; } } }
-      const off = Math.min(a.w / 4, 2.2); // keep left
+      const off = Math.min(a.w / 4, 2.2) - (a.lat ?? 0); // keep left; overtaking pulls out to the right
       const x = x0 + (x1 - x0) * t + dz * off, z = z0 + (z1 - z0) * t - dx * off;
       const dzI = a.dzs.length > i + 1 ? a.dzs[i] + (a.dzs[i + 1] - a.dzs[i]) * t : 0, elev = dzI > 0.25;
       const yH = a.obj.position.y + 1.2;
