@@ -65,7 +65,7 @@
   }
 
   @if (showPhone()) {
-    <app-phone [arsenal]="arsenal" [missions]="missions?.available() ?? []" (closed)="showPhone.set(false)" (gpsTo)="phoneGps($event)" (load)="loadSlot($event)" (repair)="repairCar()" (drive)="phoneDrive($event)"></app-phone>
+    <app-phone [arsenal]="arsenal" [missions]="missions?.available() ?? []" (closed)="showPhone.set(false)" (gpsTo)="phoneGps($event)" (load)="loadSlot($event)" (repair)="repairCar()" (drive)="phoneDrive($event)" (styled)="applyLook()"></app-phone>
   }
   @if (showHelp()) {
     <app-help (closeModal)="showHelp.set(false)"></app-help>

@@ -61,6 +61,7 @@
 10f. M3: hero landmarks (7 districts, placed beside snaps; visual check from the street still to do).
 10g. M6: pedestrian density follows the clock (rush hour busy, night 20%); slots beyond the count are skipped (debug peds() still lists them as active).
 10h. M8: mission intro letterbox cutscene with giver + briefing (no camera tracks yet).
+10i. M9: V-Me character creator + barber/clothes pricing (phone Style app; body, skin, hair, clothes; persisted in saves). Clothes tint looks muted on some bodies: tune tint strength.
 11. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes

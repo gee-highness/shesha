@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { WorldBuilder } from './graphics/world-builder';
 import type { CarBody } from './physics/collision';
-import { PedAvatars } from './graphics/ped-avatars';
+import { PedAvatars, type Look } from './graphics/ped-avatars';
 
 export interface FootInput { fwd: number; turn: number; strafe: number; sprint: boolean; jump: boolean; crouch?: boolean }
 
@@ -33,6 +33,8 @@ export class OnFoot {
     this.quat.setFromAxisAngle(this.yAxis, yaw); this.peakY = this.pos.y;
   }
 
+  /** Character creator: change the player's look (applied once the avatar models have loaded). */
+  setLook(look: Look): void { const go = (): void => { if (this.avatar.ready) this.avatar.setLook(0, look); else setTimeout(go, 400); }; go(); }
   leave(): void { this.active = false; this.stand.visible = false; this.avatar.place([]); }
 
   /** Fixed-step movement. `cars` = every car box (the player's parked car included). */

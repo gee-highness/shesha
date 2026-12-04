@@ -31,6 +31,8 @@ const BONES: Record<string, string> = {
   J_Bip_L_LowerArm: 'leftLowerArm', J_Bip_R_LowerArm: 'rightLowerArm', J_Bip_L_Hand: 'leftHand', J_Bip_R_Hand: 'rightHand',
 };
 /** V-Me looks (public/avatars/looks), mapped onto the bodies shipped with the game. */
+export interface Look { base: string; skin: string; hair: string; clothes: string }
+export const BODY_CHOICES = ['base-male', 'base-female', 'hair-male', 'sample-e', 'sample-d'];
 const LOOKS: { base: string; skin: string; hair: string; clothes: string }[] = [
   { base: 'sample-e', skin: '#8a5a3c', hair: '#1a1210', clothes: '#c9783a' }, { base: 'hair-male', skin: '#5a3523', hair: '#121010', clothes: '#f4f1ea' },
   { base: 'base-female', skin: '#7a4a32', hair: '#1c1412', clothes: '#f3eefb' }, { base: 'sample-d', skin: '#8a5a3c', hair: '#1a1210', clothes: '#f4f6fb' },
@@ -109,19 +111,26 @@ export class PedAvatars {
     const got = await Promise.all(BODIES.map((b) => loader.loadAsync(this.base + b + '.glb').then((g) => [b, g.scene] as const).catch(() => null)));
     for (const g of got) if (g) this.templates.set(g[0], g[1]);
     if (!this.templates.size) return;
-    for (let i = 0; i < this.size; i++) {
-      const look = LOOKS[i % LOOKS.length], tpl = this.templates.get(look.base) ?? this.templates.values().next().value!;
-      const root = cloneSkinned(tpl);
-      // V-Me look colours, as vertex-colour multipliers on the atlas (skin / hair take the target tone, clothes keep their fabric detail)
-      const tint = { skin: new THREE.Color(look.skin).multiplyScalar(1.9), hair: new THREE.Color(look.hair).multiplyScalar(2.2), clothes: new THREE.Color(1, 1, 1).lerp(new THREE.Color(look.clothes).multiplyScalar(1.4), 0.55) };
-      let atlas = this.atlases.get(look.base); if (!atlas) { atlas = buildAtlas(tpl); this.atlases.set(look.base, atlas); }
-      const merged = mergeCharacter(root, atlas, tint); if (merged) root.add(merged);
-      const bones: Avatar['bones'] = []; let hips: THREE.Object3D | undefined;
-      root.traverse((o) => { const h = BONES[o.name]; if (h) { bones.push([o, h, o.quaternion.clone()]); if (h === 'hips') hips = o; } });
-      root.visible = false; this.scene.add(root);
-      this.pool.push({ root, bones, hips, hipY: hips?.position.y ?? 0, owner: -1 });
-    }
+    for (let i = 0; i < this.size; i++) this.pool.push(this.make(LOOKS[i % LOOKS.length]));
     this.ready = true;
+  }
+
+  /** Build one character (V-Me look colours baked as vertex colours into a single skinned mesh). */
+  private make(look: Look): Avatar {
+    const tpl = this.templates.get(look.base) ?? this.templates.values().next().value!;
+    const root = cloneSkinned(tpl);
+    const tint = { skin: new THREE.Color(look.skin).multiplyScalar(1.9), hair: new THREE.Color(look.hair).multiplyScalar(2.2), clothes: new THREE.Color(1, 1, 1).lerp(new THREE.Color(look.clothes).multiplyScalar(1.4), 0.55) };
+    let atlas = this.atlases.get(look.base); if (!atlas) { atlas = buildAtlas(tpl); this.atlases.set(look.base, atlas); }
+    const merged = mergeCharacter(root, atlas, tint); if (merged) root.add(merged);
+    const bones: Avatar['bones'] = []; let hips: THREE.Object3D | undefined;
+    root.traverse((o) => { const h = BONES[o.name]; if (h) { bones.push([o, h, o.quaternion.clone()]); if (h === 'hips') hips = o; } });
+    root.visible = false; this.scene.add(root);
+    return { root, bones, hips, hipY: hips?.position.y ?? 0, owner: -1 };
+  }
+  /** Character creator: rebuild avatar `i` with a new look. */
+  setLook(i: number, look: Look): void {
+    if (!this.ready || !this.pool[i]) return; const old = this.pool[i]; this.scene.remove(old.root);
+    this.pool[i] = this.make(look);
   }
 
   /** Show / pose the full characters for the given people (index -> pose). Returns the set of indices drawn as characters. */

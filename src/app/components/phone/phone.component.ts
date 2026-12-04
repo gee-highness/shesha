@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, inject, input, output, signal } fro
 import { ProgressService, PROPERTIES, type SaveGame } from '../../services/progress.service';
 import type { MissionDef } from '../../game/missions';
 import { WEAPONS, type Arsenal } from '../../game/weapons';
+import { BODY_CHOICES } from '../../game/graphics/ped-avatars';
 import { CAR_CATALOG } from '../../game/cars';
 
 const priceOf = (c: (typeof CAR_CATALOG)[number]): number => Math.max(800, Math.round(((c.spec.engineMaxPowerKw ?? 80) * 70 + (c.spec.massKg ?? 1200) * 1.5) / 50) * 50);
 
-type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves' | 'cars' | 'estate' | 'feed';
+type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves' | 'cars' | 'estate' | 'feed' | 'style';
 const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fairview'], ['ngwane_park', 'Ngwane Park'], ['moneni', 'Moneni'], ['matsapha', 'Matsapha'], ['kwaluseni', 'Kwaluseni'], ['airport', 'Airport']];
 
 /** The in-game phone (M9 v1): jobs (missions), GPS to places, bank, stats, save / load slots. */
@@ -61,6 +62,14 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
                   @else { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="buyCar(c.id)">Buy</button> }
                 </div>
               }
+              @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
+            }
+            @case ('style') {
+              <div class="text-[11px] text-zinc-400">V-Me creator · body and skin free, barber E50, clothes E150</div>
+              <div class="text-xs text-zinc-300">Body</div><div class="flex flex-wrap gap-1">@for (b of bodies; track b) { <button class="text-[11px] rounded-lg px-2 py-1 font-bold" [class.bg-amber-400]="progress.look.base === b" [class.text-black]="progress.look.base === b" [class.bg-zinc-700]="progress.look.base !== b" (click)="look('base', b, 0)">{{ b.replace('-', ' ') }}</button> }</div>
+              <div class="text-xs text-zinc-300">Skin</div><div class="flex flex-wrap gap-1">@for (c of skins; track c) { <button class="w-7 h-7 rounded-full border-2" [style.background]="c" [class.border-white]="progress.look.skin === c" [class.border-transparent]="progress.look.skin !== c" (click)="look('skin', c, 0)"></button> }</div>
+              <div class="text-xs text-zinc-300">Hair · E50</div><div class="flex flex-wrap gap-1">@for (c of hairs; track c) { <button class="w-7 h-7 rounded-full border-2" [style.background]="c" [class.border-white]="progress.look.hair === c" [class.border-transparent]="progress.look.hair !== c" (click)="look('hair', c, 50)"></button> }</div>
+              <div class="text-xs text-zinc-300">Clothes · E150</div><div class="flex flex-wrap gap-1">@for (c of clothes; track c) { <button class="w-7 h-7 rounded-full border-2" [style.background]="c" [class.border-white]="progress.look.clothes === c" [class.border-transparent]="progress.look.clothes !== c" (click)="look('clothes', c, 150)"></button> }</div>
               @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
             }
             @case ('estate') {
@@ -118,6 +127,17 @@ export class PhoneComponent {
   load = output<number>();
   repair = output<void>();
   drive = output<string>();
+  styled = output<void>();
+  readonly bodies = BODY_CHOICES;
+  readonly skins = ['#f1c9a5', '#d9a273', '#a86b44', '#7a4a32', '#5a3523', '#3b2318'];
+  readonly hairs = ['#0e0b0a', '#2b1a12', '#5a3a22', '#b8892c', '#bdbdbd', '#8a2a2a', '#2a3a8a'];
+  readonly clothes = ['#c9783a', '#f4f1ea', '#1e5bb8', '#0e8a4a', '#d7261e', '#f2a900', '#6a2c91', '#18161c'];
+  look(k: 'base' | 'skin' | 'hair' | 'clothes', v: string, price: number): void {
+    if (this.progress.look[k] === v) return;
+    if (price && this.progress.cash() + this.progress.bank() < price) { this.msg.set('Not enough money.'); return; }
+    if (price) this.progress.pay(-price, 'style');
+    this.progress.look = { ...this.progress.look, [k]: v }; this.msg.set(price ? `Done. E${price}.` : 'Done.'); this.styled.emit();
+  }
   readonly props = PROPERTIES;
   buyProp(id: string): void {
     const q = PROPERTIES.find((x) => x.id === id); if (!q || this.progress.props.includes(id)) return;
@@ -145,7 +165,7 @@ export class PhoneComponent {
     this.progress.owned = [...this.progress.owned, id]; this.progress.count('cars-bought'); this.msg.set(`${c.name} bought.`); this.drive.emit(id);
   }
   readonly app = signal<App>('home');
-  readonly apps: [App, string][] = [['cars', '🚗'], ['estate', '🏠'], ['feed', '📱'], ['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
+  readonly apps: [App, string][] = [['style', '💈'], ['cars', '🚗'], ['estate', '🏠'], ['feed', '📱'], ['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
   readonly places = PLACES;
   readonly slots = signal<(SaveGame | null)[]>(this.progress.slots());
   refresh(): void { this.slots.set(this.progress.slots()); }

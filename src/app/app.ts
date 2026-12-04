@@ -748,7 +748,7 @@ export class App implements AfterViewInit, OnDestroy {
   /** E / Triangle: get out (slow enough), or get back in / carjack the nearest car within reach. */
   public toggleFoot(backToCar = false): void {
     const wb = this.sceneManager.worldBuilder; if (!wb.ready || this.isPhotoMode()) return;
-    this.foot ??= new OnFoot(this.sceneManager.scene, wb);
+    if (!this.foot) { this.foot = new OnFoot(this.sceneManager.scene, wb); this.foot.setLook(this.progress.look); }
     let v = this.vehicle; const rig = this.sceneManager.cameraRig, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(f.x, f.z);
     const W = (v.config.bodyWidthM ?? v.config.trackWidthM + 0.28);
     if (!this.foot.active) {
@@ -864,6 +864,7 @@ export class App implements AfterViewInit, OnDestroy {
     const wb = this.sceneManager.worldBuilder, p = wb.meta.snaps?.[place]; if (!p) return; const r = wb.nearestRoadSegment(p[0], p[1], 60); if (!r) return;
     this.vehicle.position.set(r.px, wb.groundHeightAt(r.px, r.pz) + 1, r.pz); this.vehicle.velocity.set(0, 0, 0); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(r.tx, r.tz));
   }
+  public applyLook(): void { this.foot ??= new OnFoot(this.sceneManager.scene, this.sceneManager.worldBuilder); this.foot.setLook(this.progress.look); }
   public phoneDrive(id: string): void { const d = CAR_CATALOG.find((c) => c.id === id); if (d) { this.onChooseCar(d); this.showPhone.set(false); this.progress.save(0); } }
   public phoneGps(k: string): void {
     const wb = this.sceneManager.worldBuilder, snaps = wb.meta.snaps ?? {};
