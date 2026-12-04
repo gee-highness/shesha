@@ -864,7 +864,7 @@ export class App implements AfterViewInit, OnDestroy {
     }
     const f = this.foot?.active ? this.foot.pos : this.vehicle.position, pol = this.sceneManager.police;
     const accept = this.acceptMission || (this.pad.padConfirm && this.vehicle.velocity.length() < 1); this.acceptMission = false;
-    this.missions.update(dt, { x: f.x, z: f.z, onFoot: !!this.foot?.active, stars: pol?.stars ?? 0, hijacks: this.foot?.hijacks ?? 0, place: (k) => wb.meta.snaps?.[k] ?? null }, accept);
+    this.missions.update(dt, { x: f.x, z: f.z, speed: this.foot?.active ? 0 : this.vehicle.velocity.length() * 3.6, mode: this.plane?.active ? 'plane' : this.boat?.active ? 'boat' : 'car', onFoot: !!this.foot?.active, stars: pol?.stars ?? 0, hijacks: this.foot?.hijacks ?? 0, place: (k) => wb.meta.snaps?.[k] ?? null }, accept);
     const m = this.missions.active, hud = this.hudComponent;
     if (hud) {
       const o = hud.objective(), t = Math.ceil(this.missions.timeLeft);

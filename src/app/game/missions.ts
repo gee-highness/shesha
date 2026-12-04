@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 /** One objective. `at` = a named place (world meta snaps) or [x, z]. `t` = time limit in seconds for this step. */
 export type Step =
-  | { kind: 'goto'; text: string; at: string | [number, number]; r?: number; inCar?: boolean; onFoot?: boolean; t?: number }
+  | { kind: 'goto'; text: string; at: string | [number, number]; r?: number; inCar?: boolean; onFoot?: boolean; mode?: 'plane' | 'boat'; t?: number }
+  | { kind: 'speed'; text: string; kmh: number; t?: number }
   | { kind: 'carjack'; text: string; t?: number }
   | { kind: 'wanted'; text: string; n: number; t?: number }
   | { kind: 'clear'; text: string; t?: number };
@@ -78,10 +79,25 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'goto', text: 'Ngwane Park', at: 'ngwane_park', r: 35, inCar: true, t: 300 },
       { kind: 'goto', text: 'Matsapha', at: 'matsapha', r: 35, inCar: true, t: 300 },
       { kind: 'goto', text: 'Back to Manzini', at: 'manzini', r: 35, inCar: true, t: 360 },
+    ] },  // ---- Side jobs: speed, water and air
+  { id: 'trap', name: 'Speed Trap', giver: 'Zodwa', start: 'manzini', reward: 700, after: 'mkt',
+    brief: 'A buyer wants proof the car is quick. Hit 140 km/h and keep the paperwork out of it.',
+    steps: [{ kind: 'speed', text: 'Reach 140 km/h', kmh: 140, t: 120 }] },
+  { id: 'dam', name: 'Dam Run', giver: 'Gogo Dube', start: 'moneni', reward: 1300, after: 'trap',
+    brief: 'Take the speedboat out on the water by the dam, get up to speed and come back to shore. Press 9 near water to launch.',
+    steps: [
+      { kind: 'goto', text: 'Launch the boat (9 near water) and sail out to the dam', at: [3636, -255], r: 60, mode: 'boat', t: 600 },
+      { kind: 'speed', text: 'Open her up: 60 km/h', kmh: 60, t: 90 },
+    ] },
+  { id: 'sky', name: 'Sky Delivery', giver: 'Zodwa', start: 'airport', reward: 2600, after: 'dam',
+    brief: 'The package goes by air. Take the aircraft (0 at the airport), fly over Matsapha and come home.',
+    steps: [
+      { kind: 'goto', text: 'Take off and fly over Matsapha', at: 'matsapha', r: 400, mode: 'plane', t: 600 },
+      { kind: 'goto', text: 'Fly back over the airport', at: 'airport', r: 250, mode: 'plane', t: 600 },
     ] },
 ];
 
-export interface MissionCtx { x: number; z: number; onFoot: boolean; stars: number; hijacks: number; place: (k: string) => [number, number] | null }
+export interface MissionCtx { x: number; z: number; speed: number; mode: 'car' | 'plane' | 'boat'; onFoot: boolean; stars: number; hijacks: number; place: (k: string) => [number, number] | null }
 export type MissionEvent = { e: 'offer' | 'start' | 'step' | 'pass' | 'fail'; m: MissionDef; text: string };
 
 /**
@@ -131,7 +147,8 @@ export class Missions {
     if (s.t) { this.timeLeft -= dt; if (this.timeLeft <= 0) { this.fail('Out of time.'); return; } }
     let done = false;
     switch (s.kind) {
-      case 'goto': { const p = this.pos(s.at, ctx); done = !!p && Math.hypot(ctx.x - p[0], ctx.z - p[1]) < (s.r ?? 30) && (!s.inCar || !ctx.onFoot) && (!s.onFoot || ctx.onFoot); break; }
+      case 'goto': { const p = this.pos(s.at, ctx); done = !!p && Math.hypot(ctx.x - p[0], ctx.z - p[1]) < (s.r ?? 30) && (!s.inCar || !ctx.onFoot) && (!s.onFoot || ctx.onFoot) && (!s.mode || ctx.mode === s.mode); break; }
+      case 'speed': done = ctx.speed >= s.kmh; break;
       case 'carjack': done = ctx.hijacks > this.j0; break;
       case 'wanted': done = ctx.stars >= s.n; break;
       case 'clear': done = ctx.stars === 0; break;

@@ -50,7 +50,7 @@
 3. M2 rest: rocks, more vegetation species, KTX2 PBR sets. (Road wear done: world-space patches/cracks/oil on asphalt via `userData.wear`.)
 4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation.
 5. M5 v3 (wheel done: hold Tab): cover. (Helicopter at 4+ stars done: searchlight, keeps player seen within 160 m; scripts/shots/heli.js.)
-6. M8 v2: Acts II+III added (7 more missions, 10 total); still: 30+ more missions, save-slot UI (slots 1-2 exist in the service), checkpoints.
+6. M8 v2: Acts II+III added (+3 speed/boat/air side jobs; 13 missions); still: 30+ more missions, save-slot UI (slots 1-2 exist in the service), checkpoints.
 7. M7 v2: speedboat done (Digit9 near water; WorldBuilder.nearestWater; sailing verified on a dam, going ashore untested), light aircraft done (Digit0 near the airport; arcade flight, take-off + landing, crash respawn; headless: took off and climbed, crash + respawn verified, clean landing untested), motorbikes done (Ndlovu 250, Mamba 600, class Bike; no lean animation yet); still: bicycles, quads, boats, aircraft, trains, buses, ownership/garage, tyre bursts.
 8. M9: phone car dealer + ownership done (progress.owned persisted); still: clothes/barber shops, properties, character creator, social feed.
 9b. M9: properties (rent) + social feed done.
