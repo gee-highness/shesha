@@ -203,7 +203,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        foot: () => this.foot, arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        foot: () => this.foot, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -386,6 +386,7 @@ export class App implements AfterViewInit, OnDestroy {
           this.audioService.setSiren(pol.siren(fp.x, fp.z));
         }
       }
+      { const h = Math.round(this.sceneManager.damage.health), hh = this.hudComponent; if (hh && hh.carHealth() !== h) hh.carHealth.set(h); }
       this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
       this.missionTick(frameDelta);
       if (!this.foot?.active)
@@ -539,7 +540,7 @@ export class App implements AfterViewInit, OnDestroy {
     }
     if (this.sceneManager.race?.holding) { throttle = 0; brake = 0; handbrake = true; this.vehicle.reverse = false; this.thrSm = 0; }
     this.vehicle.steerInput = steer;
-    this.vehicle.throttle = throttle;
+    this.vehicle.throttle = throttle * this.sceneManager.damage.power;
     this.vehicle.brake = brake;
     this.vehicle.handbrake = handbrake;
 
@@ -555,7 +556,9 @@ export class App implements AfterViewInit, OnDestroy {
     // Solid world: buildings, trees, poles and other cars
     const wb = this.sceneManager.worldBuilder;
     if (wb.ready) {
+      const pv = this.vehicle.velocity.clone();
       const hit = wb.collision.resolve(this.vehicle, [], dt, prev, this.sceneManager.carBodies());
+      if (hit.impactSpeed > 1.5 && !this.foot?.active) this.crashDamage(pv, hit.impactSpeed);
       if (hit.hits.length) this.sceneManager.applyCarHits(hit.hits);
       if (hit.impactSpeed > 1.2) {
         this.crashRumble(hit.impactSpeed); this.crashNoise = Math.max(this.crashNoise, Math.min(1, hit.impactSpeed / 8));
@@ -797,6 +800,26 @@ export class App implements AfterViewInit, OnDestroy {
       if (!m) { if (o) hud.objective.set(null); }
       else { const text = m.steps[this.missions.step].text; if (!o || o.text !== text || o.t !== t) hud.objective.set({ title: m.name.toUpperCase(), text, t: m.steps[this.missions.step].t ? t : 0 }); }
     }
+  }
+
+  /** Impact: crush the body where the car was heading, lose health, blow up at 0 (hospital bill + a fresh car). */
+  private crashDamage(preV: THREE.Vector3, impact: number): void {
+    const v = this.vehicle, c = v.config, inv = v.quaternion.clone().invert(), dir = preV.clone().setY(0).normalize().applyQuaternion(inv);
+    const half = new THREE.Vector3((c.bodyWidthM ?? c.trackWidthM + 0.28) / 2, 0, (c.bodyLengthM ?? c.wheelBaseM + 1.9) / 2);
+    const local = new THREE.Vector3(dir.x * half.x * 1.1, 0.2, dir.z * half.z * 1.05);
+    const dm = this.sceneManager.damage; dm.hit(local, impact);
+    if (dm.wrecked) this.wreckCar();
+  }
+  private wreckCar(): void {
+    const v = this.vehicle, ps = this.sceneManager.particleSystem;
+    for (let i = 0; i < 6; i++) ps.emitSparks(v.position.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(Math.random() - 0.5, 1, Math.random() - 0.5));
+    this.audioService.playCollision(1); this.sceneManager.cameraRig.shake = 0.8; this.sceneManager.reportCrime('shots');
+    const fee = Math.max(300, Math.round(this.progress.cash() * 0.12)); this.progress.pay(-fee, 'wreck'); this.progress.count('wrecked-cars'); this.missions?.fail('Your car was destroyed.');
+    this.raceSvc.flash(`WRECKED — towed and repaired, E${fee}`, 3500); this.sceneManager.damage.repair(); this.resetCarUpright();
+  }
+  public repairCar(): void {
+    const dm = this.sceneManager.damage, cost = Math.round((100 - dm.health) * 8); if (dm.health >= 99) { this.raceSvc.flash('Nothing to fix.', 1200); return; }
+    if (!this.progress.pay(-cost, 'repair')) { this.raceSvc.flash('Not enough money.', 1500); return; } dm.repair(); this.raceSvc.flash(`Repaired: E${cost}`, 1500);
   }
 
   /** Put the world back as a save left it (position, car, clock). */

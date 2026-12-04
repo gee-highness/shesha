@@ -46,6 +46,7 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
                   </div>
                 }
               }
+              <div class="rounded-xl bg-zinc-800 p-3 flex items-center gap-2"><div class="flex-1"><div class="font-bold">Mechanic</div><div class="text-[11px] text-zinc-400">Panel beating + engine, E8 per % damage</div></div><button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="repair.emit()">Repair</button></div>
               @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
             }
             @case ('gps') {
@@ -88,6 +89,7 @@ export class PhoneComponent {
   /** a mission id, or '@place' */
   gpsTo = output<string>();
   load = output<number>();
+  repair = output<void>();
   readonly app = signal<App>('home');
   readonly apps: [App, string][] = [['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
   readonly places = PLACES;

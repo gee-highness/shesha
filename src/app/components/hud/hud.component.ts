@@ -161,6 +161,9 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
           <div class="h-1.5 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-sky-400" [style.width.%]="f.stamina"></div></div>
         </div>
       }
+      @if (!foot() && carHealth() < 100) {
+        <div class="absolute pointer-events-none bottom-1 right-24 max-sm:right-16 w-[160px] h-1.5 rounded bg-zinc-800 overflow-hidden"><div class="h-full" [class]="carHealth() > 50 ? 'bg-emerald-400' : carHealth() > 20 ? 'bg-amber-400' : 'bg-red-500'" [style.width.%]="carHealth()"></div></div>
+      }
       <!-- Bottom-right: gauge cluster -->
       <div class="absolute pointer-events-none" [class.hidden]="foot()" [ngClass]="compact() ? 'top-[72px] right-3' : 'bottom-5 right-20 max-sm:right-16'">
         <div class="relative" [ngClass]="compact() ? 'w-[128px] h-[128px]' : 'w-[250px] h-[250px] max-sm:w-[190px] max-sm:h-[190px]'">
@@ -275,6 +278,8 @@ export class HudComponent {
   /** Wanted stars (null = clean); `search` = the police have lost sight of you. */
   /** Current mission objective (null = free roam). */
   readonly objective = signal<{ title: string; text: string; t: number } | null>(null);
+  /** Car condition 0..100. */
+  readonly carHealth = signal(100);
   readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
   readonly foot = signal<{ health: number; stamina: number; weapon?: string } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;

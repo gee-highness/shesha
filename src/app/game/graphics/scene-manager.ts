@@ -13,6 +13,7 @@ import { ShadowRig } from './shadow-rig';
 import { Grass } from './grass';
 import { Police, type Crime } from './police';
 import { Wildlife } from './wildlife';
+import { CarDamage } from './car-damage';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -68,6 +69,8 @@ export class SceneManager {
   private roadTraffic?: RoadTraffic;
   public police?: Police;
   public wildlife?: Wildlife;
+  public damage = new CarDamage();
+  private smokeT = 0;
   public onRoadKill?: () => void;
   /** Carjack the nearest traffic car (see RoadTraffic.take). */
   public takeTrafficCar(x: number, z: number, maxD: number) { return this.roadTraffic?.take(x, z, maxD) ?? null; }
@@ -216,7 +219,7 @@ export class SceneManager {
     this.modelHolder = null;
     const parts = this.vehicleParts;
     AssetLibrary.attachPlayerCar(this.vehicleMeshGroup, def, config.wheelBaseM, paint, this.playerLamps.mat, this.playerLamps).then((r) => {
-      if (r && parts === this.vehicleParts) { this.modelWheels = r.wheels; this.modelTail = r.tail; this.modelSpinSign = r.spinSign; this.modelRadius = r.radius; this.modelHolder = r.holder; this.modelWheelCy = r.wheelCentreY; this.modelWheelY = r.wheels.map((w) => w.position.y); this.fpHidden = false; }
+      if (r && parts === this.vehicleParts) { this.modelWheels = r.wheels; this.modelTail = r.tail; this.modelSpinSign = r.spinSign; this.modelRadius = r.radius; this.modelHolder = r.holder; this.damage.attach(r.holder); this.modelWheelCy = r.wheelCentreY; this.modelWheelY = r.wheels.map((w) => w.position.y); this.fpHidden = false; }
     });
   }
 
@@ -426,6 +429,12 @@ export class SceneManager {
     }
     if (this.modelTail) this.modelTail.emissiveIntensity = (vehicle.brake > 0.1 || vehicle.handbrake) ? 4 : 0.2;
 
+    // 6. Damage: smoke from the bonnet below 50 %, flames below 20 %
+    if (this.damage.health < 50) {
+      this.smokeT -= dt; const rate = this.damage.health < 20 ? 0.03 : 0.12;
+      if (this.smokeT <= 0) { this.smokeT = rate; const fwdL = (vehicle.config.bodyLengthM ?? vehicle.config.wheelBaseM + 1.9) / 2 - 0.5, pt = new THREE.Vector3(0, 0.95, fwdL).applyQuaternion(vehicle.quaternion).add(vehicle.position);
+        this.particleSystem.emitTireSmoke(pt, false, false); if (this.damage.health < 20) this.particleSystem.emitSparks(pt, new THREE.Vector3(0, 1, 0)); }
+    }
     // 7. Update particles
     this.particleSystem.update(dt);
   }
