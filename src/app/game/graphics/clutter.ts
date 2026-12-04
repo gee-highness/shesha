@@ -8,7 +8,7 @@ function merge(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = []; let o = 0; const c = new THREE.Color();
   for (const [g0, hex] of parts) { const g = g0.index ? g0 : g0; c.setHex(hex); const p = g.attributes['position'], n = g.attributes['normal'];
     for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); col.push(c.r, c.g, c.b); }
-    for (const i of g.index!.array) idx.push(i + o); o += p.count; }
+    for (const i of g.index ? g.index.array : Array.from({ length: p.count }, (_, k) => k)) idx.push(i + o); o += p.count; }
   const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); out.setIndex(idx); return out;
 }
 const B = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
