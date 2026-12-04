@@ -105,7 +105,7 @@ export class Missions {
   /** Checkpoints: a failed mission restarts at the step you had reached (multi-step missions only). */
   private cp = new Map<string, number>();
   start(m: MissionDef, ctx: MissionCtx): void { this.active = m; this.step = Math.min(this.cp.get(m.id) ?? 0, m.steps.length - 1); this.j0 = ctx.hijacks; this.enter(ctx); this.onEvent?.({ e: 'start', m, text: m.brief }); }
-  fail(why: string): void { const m = this.active; if (!m) return; if (this.step > 0 && m.steps[this.step].kind === 'goto' && !m.steps[this.step].onFoot) this.cp.set(m.id, this.step); this.active = null; this.target = null; this.onEvent?.({ e: 'fail', m, text: why }); }
+  fail(why: string): void { const m = this.active; if (!m) return; { const st = m.steps[this.step]; if (this.step > 0 && st.kind === 'goto' && !st.onFoot) this.cp.set(m.id, this.step); } this.active = null; this.target = null; this.onEvent?.({ e: 'fail', m, text: why }); }
 
   private enter(ctx: MissionCtx): void {
     const s = this.active!.steps[this.step]; this.timeLeft = s.t ?? 0;
