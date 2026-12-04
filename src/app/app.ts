@@ -374,6 +374,7 @@ export class App implements AfterViewInit, OnDestroy {
       } else if (this.hudComponent?.foot()) this.hudComponent.foot.set(null);
       { const pol = this.sceneManager.police;
         if (pol) {
+          if (!this.sceneManager.onRoadKill) this.sceneManager.onRoadKill = () => { this.progress.count('animals-killed'); this.sceneManager.reportCrime('runover'); };
           if (!pol.onShot) pol.onShot = (dmg) => { this.audioService.playShot(25); if (dmg > 0 && this.foot?.active) { this.foot.hurt(dmg); this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.2); this.hapticsService.triggerImpulse('collision', 0.4, 0.5, 90); } else if (dmg > 0) this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.15); };
           if (!pol.onEvent) pol.onEvent = (e, n) => {
             if (e === 'busted') { this.missions?.fail('Busted.'); const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); if (this.foot?.active) this.toggleFoot(true); }

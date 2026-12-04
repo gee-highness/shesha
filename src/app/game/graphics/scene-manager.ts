@@ -12,6 +12,7 @@ import { PostStack, PostTier } from './post-stack';
 import { ShadowRig } from './shadow-rig';
 import { Grass } from './grass';
 import { Police, type Crime } from './police';
+import { Wildlife } from './wildlife';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -66,6 +67,8 @@ export class SceneManager {
   private modelRadius = 0.33;
   private roadTraffic?: RoadTraffic;
   public police?: Police;
+  public wildlife?: Wildlife;
+  public onRoadKill?: () => void;
   /** Carjack the nearest traffic car (see RoadTraffic.take). */
   public takeTrafficCar(x: number, z: number, maxD: number) { return this.roadTraffic?.take(x, z, maxD) ?? null; }
   private pedestrians?: Pedestrians;
@@ -115,7 +118,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); });
+    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); });
   }
 
   private detectSoftwareGl(): void {
@@ -290,7 +293,7 @@ export class SceneManager {
 
   public updateEnvironment(env: WorldEnvironmentState): void {
     this.windKmh = env.windSpeedKmh; this.weather.set(env.weather); this.wetTarget = env.wetness;
-    this.roadTraffic?.setHour(env.timeOfDayHours);
+    this.roadTraffic?.setHour(env.timeOfDayHours); this.wildlife?.setHour(env.timeOfDayHours);
     // real sun for Manzini at this clock time and today's date; its colour/strength after the atmosphere drives every light
     const sd = solarDirection(env.timeOfDayHours, dayOfYear(new Date()), this.sunDirSky); moonDirection(sd, this.moonDir);
     const w = env.weather, gloomK = w === 'TROPICAL_RAIN' ? 0.18 : w === 'OVERCAST' ? 0.4 : w === 'MIST' ? 0.55 : 1;
@@ -346,6 +349,14 @@ export class SceneManager {
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
     this.playerPos.copy(vehicle.position);
+    if (this.wildlife) {
+      const cfg = vehicle.config, fq2 = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), onF = !!this.focus;
+      const mine: CarBody[] = onF ? [] : [{ id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq2.x, fq2.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: 0, mass: cfg.massKg }];
+      const kill = this.wildlife.update(dt, fp.x, fp.z, [...mine, ...this.carBodies().filter((c) => c.id < 2000 || c.id >= 4000)], onF ? { x: fp.x, z: fp.z, v: Math.hypot(this.footVel.x, this.footVel.z) } : null);
+      if (kill && !onF) { vehicle.velocity.multiplyScalar(0.96); this.onRoadKill?.(); }
+      (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['wildlife'] = () => this.wildlife?.debug(); (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['animals'] = () => this.wildlife?.positions();
+    }
+    if (this.roadTraffic) this.roadTraffic.sirens = this.police?.sirenPositions() ?? [];
     if (this.police) {
       const onFoot = !!this.focus; this.police.update(dt, { x: fp.x, z: fp.z, vx: onFoot ? this.footVel.x : vehicle.velocity.x, vz: onFoot ? this.footVel.z : vehicle.velocity.z, onFoot });
     }

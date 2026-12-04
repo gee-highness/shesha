@@ -118,6 +118,8 @@ export class RoadTraffic {
     for (const a of this.agents) { const hd = a.obj.userData['hd'] as [number, number] | undefined; if (!a.obj.visible || !hd) continue; const d = Math.hypot(a.obj.position.x - px, a.obj.position.z - pz); if (d < 90) o.push({ d, x: a.obj.position.x + hd[0] * 4.5, y: a.obj.position.y + 0.8, z: a.obj.position.z + hd[1] * 4.5 }); }
     return o.sort((p, q) => p.d - q.d).slice(0, k);
   }
+  /** Emergency vehicles with sirens on (set each frame): nearby traffic slows to a crawl. */
+  sirens: { x: number; z: number }[] = [];
   /** Carjack: the nearest traffic car within `maxD` leaves the simulation (respawns out of sight); returns where it stood. */
   take(px: number, pz: number, maxD: number): { x: number; y: number; z: number; yaw: number } | null {
     let best = -1, bd = maxD;
@@ -209,6 +211,7 @@ export class RoadTraffic {
         if (ang > 0.25 && dn < 8 + a.speed * 1.6) want = Math.min(want, Math.max(3.2, 13.5 - ang * 7.5));
       }
       if (hd && this.signals) { const sd = this.signals.stopDistance(a.obj.position.x, a.obj.position.z, hd[0], hd[1], a.speed); if (sd !== null) want = Math.min(want, Math.sqrt(2 * 3.5 * Math.max(0, sd - 2.5))); }
+      for (const sr of this.sirens) if (Math.hypot(sr.x - a.obj.position.x, sr.z - a.obj.position.z) < 55) { want = Math.min(want, 2.5); break; }   // pull over / crawl for emergency vehicles
       a.speed = blocked ? Math.max(0, a.speed - 14 * dt) : a.speed > want ? Math.max(want, a.speed - 7 * dt) : Math.min(want, a.speed + 4 * dt);
       a.s += a.speed * dt;
       if (a.s >= a.len - 1 || Math.hypot(a.obj.position.x - px, a.obj.position.z - pz) > 800) { this.respawn(a, px, pz); continue; }

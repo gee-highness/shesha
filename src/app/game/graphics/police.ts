@@ -157,5 +157,7 @@ export class Police {
   }
   /** Siren loudness 0..1 for the audio (nearest chasing unit). */
   siren(x: number, z: number): number { if (!this.stars) return 0; let n = 1e9; for (const u of this.units) if (u.active && u.stun < 1e8) n = Math.min(n, Math.hypot(u.x - x, u.z - z)); return Math.max(0, 1 - n / 260); }
+  /** Positions of units with their lights on (chasing). */
+  sirenPositions(): { x: number; z: number }[] { return this.stars ? this.units.filter((u) => u.active && u.stun < 1e8).map((u) => ({ x: u.x, z: u.z })) : []; }
   get activeUnits(): number { return this.units.filter((u) => u.active).length; }
 }

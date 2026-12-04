@@ -120,7 +120,7 @@ export class Pedestrians {
   /** People within r of a point who are upright (witnesses). */
   witnesses(x: number, z: number, r: number): number { let n = 0; for (const p of this.peds) if (p.active && p.down <= 0 && Math.hypot(p.x - x, p.z - z) < r) n++; return n; }
   /** Everyone within r scatters (runs away from the point). */
-  panic(x: number, z: number, r: number): void { for (const p of this.peds) if (p.active && p.down <= 0 && Math.hypot(p.x - x, p.z - z) < r) { p.speed = 3.4; } }
+  panic(x: number, z: number, r: number): void { for (const p of this.peds) if (p.active && p.down <= 0 && Math.hypot(p.x - x, p.z - z) < r) { p.speed = 3.6; const t = this.at(p.pts, p.cum, p.s, 0); p.dir = ((p.x - x) * t[2] + (p.z - z) * t[3]) >= 0 ? 1 : -1; p.dodge = 0.5; } }
 
   /** Airborne / lying-down person: ballistic flight, ground friction, then stand back up and walk on. */
   private tumble(p: Ped, dt: number): void {
@@ -154,6 +154,7 @@ export class Pedestrians {
       const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz);
       const threat = speed > 4 && d < 14 && (dx * vx + dz * vz) < 0 ? 1 : 0;
       p.dodge += ((threat ? 1.4 : 0) - p.dodge) * Math.min(1, dt * 3);
+      if (p.speed > 2.0) p.speed = Math.max(1.3, p.speed - dt * 0.12);   // panic fades over ~20 s
       p.s += p.dir * p.speed * (1 + p.dodge * 1.4) * dt;
       if (p.s < 0 || p.s > p.len) { p.dir = -p.dir; p.s = Math.max(0, Math.min(p.len, p.s)); }
       const [x, z, tx, tz] = this.at(p.pts, p.cum, p.s, (p.off + p.dodge) * p.side);
