@@ -173,4 +173,13 @@ const brakeDist = (v) => { v.velocity.set(0, 0, 27.78); v.throttle = 0; v.brake 
   check('crosswind loads the tyres sideways', lb > la + 50 * 120 * 0.5, `(sum lateral ${(lb / 120).toFixed(0)} N vs ${(la / 120).toFixed(0)} N)`);
   check('headwind slows the car more than still air', c.velocity.z < a.velocity.z - 0.15, `(${c.velocity.z.toFixed(2)} vs ${a.velocity.z.toFixed(2)} m/s)`);
 }
+{ // brake fade: repeated 160->0 stops overheat the discs and lengthen the stop
+  const v = mk('AWD_GRIP'); settle(v, 1); const stops = [];
+  for (let n = 0; n < 6; n++) { v.velocity.set(0, 0, 44); v.quaternion.identity(); v.angularVelocity.set(0, 0, 0); for (const w of v.wheels) w.angularVelocityRadS = 44 / 0.33; v.throttle = 0; v.brake = 1; let d = 0, t = 0; while (kmh(v) > 2 && t < 15) { v.updatePhysics(DT, ground); d += v.velocity.length() * DT; t += DT; } stops.push(d); v.brake = 0; }
+  check('brakes fade after repeated hard stops', stops[5] > stops[0] * 1.04, `(${stops.map((d) => d.toFixed(0)).join(' / ')} m, discs ${v.wheels[0].rotorTemperatureC.toFixed(0)} C)`);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); b.pull = 0.12; a.velocity.set(0, 0, 25); b.velocity.set(0, 0, 25);
+  for (let i = 0; i < 3 / DT; i++) { a.throttle = b.throttle = 0.3; a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
+  check('bent steering pulls to one side', Math.abs(b.position.x) > Math.abs(a.position.x) + 1, `(drift ${b.position.x.toFixed(1)} m vs ${a.position.x.toFixed(1)} m in 3 s)`);
+}
 console.log(fails2 ? `\nPHYSICS v2: ${fails2} FAILED` : '\nPHYSICS v2: all checks passed');

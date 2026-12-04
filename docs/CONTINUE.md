@@ -49,6 +49,8 @@
 
 - Props: bins/bollards/benches/crates/signs/stalls are knocked loose by cars and runners (rigid bodies: gravity, bounce, friction, spin, settle); scripts/shots/props.js.
 
+- Brake fade (discs >450 C lose up to 40%), alignment pull from crash damage (steering bias); tests added.
+
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.

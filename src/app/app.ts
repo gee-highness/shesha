@@ -551,6 +551,7 @@ export class App implements AfterViewInit, OnDestroy {
 
     // Environment inputs for the tyre / water / wind physics
     { const wbq = this.sceneManager.worldBuilder, wet = this.envService.wetness(), t = performance.now() / 1000;
+      { const h = this.sceneManager.damage.health; if (h >= 98) this.pullSign = Math.random() < 0.5 ? -1 : 1; this.vehicle.pull = h < 75 ? this.pullSign * Math.pow((75 - h) / 75, 1.3) * 0.03 : 0; }   // damaged steering / suspension pulls to one side
       this.vehicle.wetness = wet; this.vehicle.ambientC = 14 + 14 * Math.max(0, Math.sin(((this.envService.timeOfDayHours() - 9) / 24) * Math.PI * 2));
       if (!this.vehicle.waterAt) this.vehicle.waterAt = (x, z) => wbq.waterAt(x, z);
       const ws = 1.5 + wet * 9 + 2.5 * Math.sin(t * 0.13), wd = 0.9 + 0.6 * Math.sin(t * 0.021); this.vehicle.wind.set(Math.sin(wd) * ws, 0, Math.cos(wd) * ws);
@@ -896,7 +897,7 @@ export class App implements AfterViewInit, OnDestroy {
     const fee = Math.max(300, Math.round(this.progress.cash() * 0.12)); this.progress.pay(-fee, 'wreck'); this.progress.count('wrecked-cars'); this.missions?.fail('Your car was destroyed.');
     this.raceSvc.flash(`WRECKED — towed and repaired, E${fee}`, 3500); this.sceneManager.damage.repair(); this.resetCarUpright();
   }
-  private drownedFlag = false;
+  private drownedFlag = false; private pullSign = 1;
   public repairCar(): void {
     const dm = this.sceneManager.damage, tyres = this.vehicle.wheels.reduce((a, w) => a + w.wearPct * 0.4 + (w.punctured ? 60 : 0), 0), cost = Math.round((100 - dm.health) * 8 + tyres); if (dm.health >= 99 && tyres < 8) { this.raceSvc.flash('Nothing to fix.', 1200); return; }
     if (!this.progress.pay(-cost, 'repair')) { this.raceSvc.flash('Not enough money.', 1500); return; } dm.repair(); this.vehicle.service(); this.raceSvc.flash(`Repaired + new tyres: E${cost}`, 1500);

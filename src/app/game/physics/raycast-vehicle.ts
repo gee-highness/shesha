@@ -33,6 +33,8 @@ export class RaycastVehicle {
   public wind = new THREE.Vector3();
   /** Depth of water over the car body (m), seconds spent submerged, and a drowned (stalled) engine. */
   public waterDepth = 0; public drownT = 0; public engineDead = false;
+  /** Bent steering / damaged suspension: constant steering bias (-1..1 of full lock fraction, applied at speed). */
+  public pull = 0;
   /** Burst a tyre (0..3 = FL FR RL RR). */
   public puncture(i: number): void { this.wheels[i].punctured = true; }
   /** Fit four new tyres, clear a drowned engine. */
@@ -382,7 +384,7 @@ export class RaycastVehicle {
       // Speed-sensitive steering angle (less angle at top speed)
       const speedKmh = Math.abs(speedMs * 3.6);
       const lockDeg = Math.max(4.2, 34 / (1 + Math.pow(speedKmh / 58, 1.5)));       // 34 deg parked, ~18 at 50 km/h, ~10 at 100, ~5 at 200
-      let steerCmd = this.steerInput;
+      let steerCmd = this.steerInput + this.pull * Math.min(1, speedKmh / 60);
       if (this.stabilityAssist > 0 && speedKmh > 18 && !this.reverse) {              // body-slip counter-steer: catches slides like a good driver / the sim assists
         const vLatB = this.velocity.dot(this._right), beta = Math.atan2(vLatB, Math.max(2, Math.abs(speedMs)));
         const help = THREE.MathUtils.clamp(beta * 1.9 * this.stabilityAssist, -0.45, 0.45);
@@ -495,7 +497,7 @@ export class RaycastVehicle {
   private brakeTorque(w: WheelState, i: number): number {
     const fz = (this.config.massKg * 9.81) / 4, R = RaycastVehicle.WHEEL_R;
     let t = 0;
-    if (this.brake > 0) { const bias = 2 * (i < 2 ? this.tuning.brakeBiasFrontPct / 100 : (100 - this.tuning.brakeBiasFrontPct) / 100); t = this.brake * (this.tuning.brakePressurePct / 100) * bias * fz * 1.5 * R * this.config.tireGripPeak; }
+    if (this.brake > 0) { const bias = 2 * (i < 2 ? this.tuning.brakeBiasFrontPct / 100 : (100 - this.tuning.brakeBiasFrontPct) / 100); t = this.brake * (this.tuning.brakePressurePct / 100) * bias * fz * 1.5 * R * this.config.tireGripPeak * (1 - THREE.MathUtils.clamp((w.rotorTemperatureC - 450) / 700, 0, 0.4)); }   // brake fade when the discs glow
     if (this.handbrake && i >= 2) t = Math.max(t, fz * 4 * R);
     return t;
   }
