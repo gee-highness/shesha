@@ -803,7 +803,7 @@ export class App implements AfterViewInit, OnDestroy {
       const ms = this.missions = new Missions(this.sceneManager.scene, (x, z) => wb.groundHeightAt(x, z));
       ms.onEvent = (ev) => {
         if (ev.e === 'offer') this.raceSvc.flash(ev.text, 4000);
-        else if (ev.e === 'start') this.raceSvc.flash(ev.text, 6000);
+        else if (ev.e === 'start') { this.hudComponent?.cutscene.set({ giver: ev.m.giver, text: ev.text }); setTimeout(() => this.hudComponent?.cutscene.set(null), Math.min(9000, 3000 + ev.text.length * 45)); }
         else if (ev.e === 'pass') { this.progress.pay(ev.m.reward); this.progress.count('missions'); this.raceSvc.flash(ev.text, 4000); this.nav.clear(); this.progress.save(0); }
         else if (ev.e === 'fail') { this.raceSvc.flash(`Mission failed: ${ev.text}`, 4000); this.nav.clear(); }
         if (ev.e === 'step' && ms.target) this.nav.set(ms.target[0], ms.target[1]); else if (ev.e === 'step') this.nav.clear();
