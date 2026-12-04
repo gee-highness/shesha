@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
-import { ProgressService, type SaveGame } from '../../services/progress.service';
+import { ProgressService, PROPERTIES, type SaveGame } from '../../services/progress.service';
 import type { MissionDef } from '../../game/missions';
 import { WEAPONS, type Arsenal } from '../../game/weapons';
 import { CAR_CATALOG } from '../../game/cars';
 
 const priceOf = (c: (typeof CAR_CATALOG)[number]): number => Math.max(800, Math.round(((c.spec.engineMaxPowerKw ?? 80) * 70 + (c.spec.massKg ?? 1200) * 1.5) / 50) * 50);
 
-type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves' | 'cars';
+type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves' | 'cars' | 'estate' | 'feed';
 const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fairview'], ['ngwane_park', 'Ngwane Park'], ['moneni', 'Moneni'], ['matsapha', 'Matsapha'], ['kwaluseni', 'Kwaluseni'], ['airport', 'Airport']];
 
 /** The in-game phone (M9 v1): jobs (missions), GPS to places, bank, stats, save / load slots. */
@@ -63,6 +63,19 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
               }
               @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
             }
+            @case ('estate') {
+              <div class="text-[11px] text-zinc-400">Properties pay rent into your bank every minute.</div>
+              @for (q of props; track q.id) {
+                <div class="rounded-xl bg-zinc-800 p-3 flex items-center gap-2">
+                  <div class="flex-1"><div class="font-bold">{{ q.name }}</div><div class="text-[11px] text-zinc-400">{{ progress.props.includes(q.id) ? 'Owned' : 'E' + q.price }} · rent E{{ q.rent }}/min</div></div>
+                  @if (!progress.props.includes(q.id)) { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="buyProp(q.id)">Buy</button> }
+                </div>
+              }
+              @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
+            }
+            @case ('feed') {
+              @for (f of feed(); track $index) { <div class="rounded-xl bg-zinc-800 p-3 text-xs"><span class="font-bold text-amber-300">{{ f[0] }}</span> {{ f[1] }}</div> } @empty { <div class="text-zinc-400">Quiet timeline. Go make some noise.</div> }
+            }
             @case ('gps') {
               @for (p of places; track p[0]) { <button class="w-full text-left rounded-xl bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="gpsTo.emit('@' + p[0])">{{ p[1] }}</button> }
             }
@@ -105,6 +118,23 @@ export class PhoneComponent {
   load = output<number>();
   repair = output<void>();
   drive = output<string>();
+  readonly props = PROPERTIES;
+  buyProp(id: string): void {
+    const q = PROPERTIES.find((x) => x.id === id); if (!q || this.progress.props.includes(id)) return;
+    if (this.progress.cash() + this.progress.bank() < q.price) { this.msg.set('Not enough money.'); return; }
+    this.progress.pay(-q.price, 'estate'); this.progress.props = [...this.progress.props, id]; this.progress.count('properties'); this.msg.set(`${q.name} is yours.`);
+  }
+  /** Social feed (V-Me style): lines generated from your lifetime stats. */
+  feed(): [string, string][] {
+    const s = this.progress.stats, out: [string, string][] = [];
+    if (s['missions']) out.push(['@SheshaDaily', `Local driver finishes ${s['missions']} job(s) for the family. Respect.`]);
+    if (s['busted']) out.push(['@RoyalPolice', `${s['busted']} arrest(s) logged. Drive safe, citizens.`]);
+    if (s['wasted']) out.push(['@ManziniHospital', `${s['wasted']} visit(s) from one very reckless customer.`]);
+    if (s['cars-bought']) out.push(['@SheshaMotors', `New owner collects wheel number ${s['cars-bought']}. Congratulations!`]);
+    if (s['properties']) out.push(['@EswatiniEstate', `${s['properties']} new landlord in the kingdom.`]);
+    if (s['purchases']) out.push(['@AmmuManzini', `Thanks for the ${s['purchases']} purchase(s). No refunds.`]);
+    return out;
+  }
   readonly dealer = CAR_CATALOG.filter((c) => c.paintable !== false && c.cls !== 'Kart').slice(0, 40);
   price = priceOf;
   owns(id: string): boolean { return this.progress.owned.includes(id) || id === 'race'; }
@@ -115,7 +145,7 @@ export class PhoneComponent {
     this.progress.owned = [...this.progress.owned, id]; this.progress.count('cars-bought'); this.msg.set(`${c.name} bought.`); this.drive.emit(id);
   }
   readonly app = signal<App>('home');
-  readonly apps: [App, string][] = [['cars', '🚗'], ['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
+  readonly apps: [App, string][] = [['cars', '🚗'], ['estate', '🏠'], ['feed', '📱'], ['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
   readonly places = PLACES;
   readonly slots = signal<(SaveGame | null)[]>(this.progress.slots());
   refresh(): void { this.slots.set(this.progress.slots()); }

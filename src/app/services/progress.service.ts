@@ -8,8 +8,14 @@ export interface SaveGame {
   car: string | null; hour: number | null; weather: string | null;
   stats: Record<string, number>;
   weapons?: Record<string, { own: boolean; mag: number; res: number }>;
-  owned?: string[];
+  owned?: string[]; props?: string[];
 }
+export const PROPERTIES = [
+  { id: 'flat-manzini', name: 'Flat in Manzini CBD', price: 15000, rent: 60 },
+  { id: 'shop-fairview', name: 'Tuck shop, Fairview', price: 40000, rent: 180 },
+  { id: 'yard-matsapha', name: 'Scrap yard, Matsapha', price: 90000, rent: 450 },
+  { id: 'hotel-ngwane', name: 'Guest house, Ngwane Park', price: 160000, rent: 900 },
+];
 const KEY = 'shesha.save.', SLOTS = 3;
 const fresh = (): SaveGame => ({ v: 1, at: 0, cash: 2500, bank: 0, pos: null, car: null, hour: null, weather: null, stats: {} });
 
@@ -28,10 +34,13 @@ export class ProgressService {
   snapshot?: () => Pick<SaveGame, 'pos' | 'car' | 'hour' | 'weather'>;
   /** Cars bought at the dealer (ids from the car catalogue). */
   owned: string[] = [];
+  /** Properties bought (see PROPERTIES): each pays rent into the bank every minute of play. */
+  props: string[] = [];
+  private rentT = 0;
   private t = 0;
 
   constructor() {
-    const s = this.read(0); if (s) { this.cash.set(s.cash); this.bank.set(s.bank); this.stats = { ...s.stats }; this.weapons = s.weapons ?? {}; this.owned = s.owned ?? []; }
+    const s = this.read(0); if (s) { this.cash.set(s.cash); this.bank.set(s.bank); this.stats = { ...s.stats }; this.weapons = s.weapons ?? {}; this.owned = s.owned ?? []; this.props = s.props ?? []; }
     if (typeof window !== 'undefined') window.addEventListener('pagehide', () => this.save(0));
   }
 
@@ -47,10 +56,11 @@ export class ProgressService {
   count(k: string, n = 1): void { this.stats[k] = (this.stats[k] ?? 0) + n; }
 
   /** Call every frame: autosave each 30 s. */
-  tick(dt: number): void { this.t += dt; if (this.t > 30) { this.t = 0; this.save(0); } }
+  tick(dt: number): void { this.rentT += dt; if (this.rentT >= 60) { this.rentT = 0; const r = this.props.reduce((a, id) => a + (PROPERTIES.find((q) => q.id === id)?.rent ?? 0), 0); if (r) this.bank.update((b) => b + r); }
+    this.t += dt; if (this.t > 30) { this.t = 0; this.save(0); } }
 
   save(slot: number): SaveGame {
-    const g: SaveGame = { ...fresh(), ...(this.snapshot?.() ?? {}), at: Date.now(), cash: this.cash(), bank: this.bank(), stats: { ...this.stats }, weapons: JSON.parse(JSON.stringify(this.weapons)), owned: [...this.owned] };
+    const g: SaveGame = { ...fresh(), ...(this.snapshot?.() ?? {}), at: Date.now(), cash: this.cash(), bank: this.bank(), stats: { ...this.stats }, weapons: JSON.parse(JSON.stringify(this.weapons)), owned: [...this.owned], props: [...this.props] };
     try { localStorage.setItem(KEY + slot, JSON.stringify(g)); } catch { /* storage full or blocked: play on */ }
     return g;
   }
@@ -59,6 +69,6 @@ export class ProgressService {
   }
   slots(): (SaveGame | null)[] { return Array.from({ length: SLOTS }, (_, i) => this.read(i)); }
   /** Load a slot's wallet + stats; returns it so the app can restore position / car / clock. */
-  load(slot: number): SaveGame | null { const g = this.read(slot); if (!g) return null; this.cash.set(g.cash); this.bank.set(g.bank); this.stats = { ...g.stats }; for (const k of Object.keys(this.weapons)) delete this.weapons[k]; Object.assign(this.weapons, g.weapons ?? {}); this.owned = g.owned ?? []; return g; }
-  wipe(): void { for (let i = 0; i < SLOTS; i++) try { localStorage.removeItem(KEY + i); } catch { /* ignore */ } const f = fresh(); this.cash.set(f.cash); this.bank.set(f.bank); this.stats = {}; this.owned = []; }
+  load(slot: number): SaveGame | null { const g = this.read(slot); if (!g) return null; this.cash.set(g.cash); this.bank.set(g.bank); this.stats = { ...g.stats }; for (const k of Object.keys(this.weapons)) delete this.weapons[k]; Object.assign(this.weapons, g.weapons ?? {}); this.owned = g.owned ?? []; this.props = g.props ?? []; return g; }
+  wipe(): void { for (let i = 0; i < SLOTS; i++) try { localStorage.removeItem(KEY + i); } catch { /* ignore */ } const f = fresh(); this.cash.set(f.cash); this.bank.set(f.bank); this.stats = {}; this.owned = []; this.props = []; }
 }

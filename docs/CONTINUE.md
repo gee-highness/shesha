@@ -53,7 +53,8 @@
 6. M8 v2: Acts II+III added (7 more missions, 10 total); still: 30+ more missions, cutscene camera tracks, save-slot UI (slots 1-2 exist in the service), checkpoints.
 7. M7 v2: motorbikes done (Ndlovu 250, Mamba 600, class Bike; no lean animation yet); still: bicycles, quads, boats, aircraft, trains, buses, ownership/garage, tyre bursts.
 8. M9: phone car dealer + ownership done (progress.owned persisted); still: clothes/barber shops, properties, character creator, social feed.
-9. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
+9b. M9: properties (rent) + social feed done.
+10. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes
 - M3 v1 street clutter ~8-9 props/100 m verified; 8-min soak: 0 errors, heap stable.
