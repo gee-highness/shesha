@@ -2,7 +2,7 @@ import type { VehicleArchetypeConfig, VehicleArchetypeId } from '../models/vehic
 import { ARCHETYPES } from '../services/tuning.service';
 import { CarKind, carSize, wheelSpots } from './graphics/car-gen';
 
-export type CarClass = 'Local' | 'Sports' | 'Race' | 'Everyday' | 'SUV' | 'Van & Truck' | 'Service' | 'Farm' | 'Kart';
+export type CarClass = 'Local' | 'Sports' | 'Race' | 'Everyday' | 'SUV' | 'Van & Truck' | 'Service' | 'Farm' | 'Kart' | 'Bike';
 
 export interface CarDef {
   id: string; name: string; cls: CarClass; archetype: VehicleArchetypeId;
@@ -72,6 +72,8 @@ export const CAR_CATALOG: CarDef[] = [
   g('garbage-truck', 'Refuse Truck', 'garbage', 'HEAVY_CRUISER', 'Municipal compactor. Paintable cab.', 8000, 210, 'RWD', 0.88, LORRY, { cls: 'Service' }),
   g('tractor', 'Tractor', 'tractor', 'HEAVY_CRUISER', 'Malkerns farm country: lugged tyres, exhaust stack, glass cab. Paintable.', 3200, 75, 'RWD', 0.9, rev(2100, 2600, 7, 0.8, { engineIdleRpm: 700 }), { cls: 'Farm' }),
   g('tractor-shovel', 'Loader Tractor', 'loader', 'HEAVY_CRUISER', 'Front shovel loader with toothed bucket. Paintable.', 4200, 80, 'AWD', 0.9, rev(2100, 2600, 7, 0.85, { engineIdleRpm: 700 }), { cls: 'Farm' }),
+  g('moto-ndlovu', 'Ndlovu 250', 'moto', 'AWD_GRIP', 'Nimble 250cc commuter: threads traffic, hates potholes. Paintable.', 160, 18, 'RWD', 1.1, rev(8500, 10000, 6.2, 0.55, { engineIdleRpm: 1300, suspensionRestLengthM: 0.28 }), { cls: 'Bike' }),
+  g('moto-mamba', 'Mamba 600', 'moto', 'AWD_GRIP', 'Supersport 600: quick, twitchy, very fast. Paintable.', 195, 70, 'RWD', 1.25, rev(11500, 13500, 5.4, 0.5, { engineIdleRpm: 1500, suspensionRestLengthM: 0.28 }), { cls: 'Bike', paint: 0xd22020 }),
   g('kart-oobi', 'Kart Bi', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart', paint: 0xe0262b }),
   g('kart-oodi', 'Kart Di', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart' }),
   g('kart-ooli', 'Kart Li', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart' }),

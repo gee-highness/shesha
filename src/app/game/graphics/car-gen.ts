@@ -13,7 +13,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export type CarKind =
   | 'sedan' | 'hatch' | 'bakkie' | 'suv' | 'minibus' | 'coach' | 'coupe' | 'bakkie1' | 'cruiser'
   | 'sport' | 'hothatch' | 'gt' | 'hyper' | 'taxi' | 'police' | 'lux' | 'kombi' | 'box' | 'dropside' | 'lorry' | 'flatbed'
-  | 'fire' | 'garbage' | 'ambulance' | 'trophy' | 'tractor' | 'loader' | 'kart';
+  | 'fire' | 'garbage' | 'ambulance' | 'trophy' | 'tractor' | 'loader' | 'kart' | 'moto';
 
 type Kit = 'plain' | 'sport' | 'gt' | 'hyper' | 'off' | 'lux' | 'work' | 'bus' | 'police' | 'taxi' | 'retro' | 'trophy' | 'truck';
 type Rim = 'multi' | 'five' | 'mesh' | 'steel' | 'race' | 'turbine' | 'truck' | 'tractor' | 'kart';
@@ -27,7 +27,7 @@ interface Spec {
   prof: [number, number][]; glass: [number, number][]; bed?: [number, number];
   flare?: number; shoulder?: number; tumble?: number; corner?: number; extraAx?: number[]; dual?: boolean;
   kit: Kit; rim: Rim; head: Head; grille: Grille; tail: Tail;
-  roof?: number[]; blackPillar?: boolean; liv?: Liv; cargo?: Cargo; caliper?: number[]; tw?: number; special?: 'tractor' | 'loader' | 'kart';
+  roof?: number[]; blackPillar?: boolean; liv?: Liv; cargo?: Cargo; caliper?: number[]; tw?: number; special?: 'tractor' | 'loader' | 'kart' | 'moto';
 }
 
 // ---------------------------------------------------------------- palette (linear-ish albedo; lamps are drawn unlit)
@@ -74,6 +74,7 @@ const SPECS: Record<CarKind, Spec> = {
   // --- open vehicles (special builders; prof/glass unused)
   tractor: { L: 4.1, W: 2.1, H: 2.9, wr: 0.5, wrR: 0.82, ax: [-1.0, 1.3], belt: 1.4, sill: 0.6, prof: [[-2, 1], [2, 1]], glass: [], kit: 'work', rim: 'tractor', head: 'round', grille: 'slat', tail: 'round', special: 'tractor', tw: 0.34 },
   loader: { L: 5.0, W: 2.1, H: 2.9, wr: 0.5, wrR: 0.82, ax: [-1.0, 1.3], belt: 1.4, sill: 0.6, prof: [[-2, 1], [2, 1]], glass: [], kit: 'work', rim: 'tractor', head: 'round', grille: 'slat', tail: 'round', special: 'loader', tw: 0.34 },
+  moto: { L: 2.1, W: 0.72, H: 1.35, wr: 0.32, ax: [-0.68, 0.68], belt: 0.5, sill: 0.2, prof: [[-1, 0.4], [1, 0.4]], glass: [], kit: 'plain', rim: 'steel', head: 'round', grille: 'none', tail: 'round', special: 'moto', tw: 0.1 },
   kart: { L: 1.9, W: 1.3, H: 1.05, wr: 0.14, wrR: 0.15, ax: [-0.55, 0.55], belt: 0.3, sill: 0.08, prof: [[-1, 0.3], [1, 0.3]], glass: [], kit: 'plain', rim: 'kart', head: 'round', grille: 'none', tail: 'round', special: 'kart', tw: 0.17 },
 };
 
@@ -106,7 +107,7 @@ function half(s: Spec, z: number): [number, number][] {
 }
 const sideAt = (s: Spec, z: number, k = 3): number => half(s, z)[k][0];
 const wheelX = (s: Spec, r: number): number => {
-  if (s.special === 'kart') return 0.55; if (s.special) return s.W / 2 - (s.tw ?? 0.3) / 2 - (r > 0.6 ? 0 : 0.18);
+  if (s.special === 'moto') return 0.09; if (s.special === 'kart') return 0.55; if (s.special) return s.W / 2 - (s.tw ?? 0.3) / 2 - (r > 0.6 ? 0 : 0.18);
   return sideAt(s, s.ax[1], 2) + 0.012 - tyreW(s, r) / 2;   // tyre wall flush with the flared arch
 };
 const tyreW = (s: Spec, r: number): number => s.tw ?? (s.kit === 'gt' || s.kit === 'hyper' ? r * 0.82 : s.kit === 'sport' || s.kit === 'trophy' ? r * 0.72 : r * 0.62);
@@ -492,6 +493,20 @@ function tractor(s: Spec, col: number[], d: Dress, loader: boolean): void {
     if (!d.lite) for (let i = -4; i <= 4; i++) d.box(0.06, 0.04, 0.16, i * 0.23, 0.29, 3.2, STEEL);                                                                           // teeth
   }
 }
+/** Motorbike (rides on four narrow wheel points: one visual front wheel, one rear wheel): frame, tank, seat, fork, bars, lamp, rider. */
+function moto(s: Spec, col: number[], d: Dress): void {
+  const suit = [col[0] * 0.3 + 0.06, col[1] * 0.3 + 0.06, col[2] * 0.3 + 0.08];
+  d.box(0.12, 0.1, 1.0, 0, 0.5, -0.05, GUN);                                                      // frame spine
+  d.box(0.26, 0.2, 0.46, 0, 0.72, 0.18, col, { rx: -0.08 });                                      // tank
+  d.box(0.24, 0.07, 0.62, 0, 0.66, -0.42, GBLACK); d.box(0.2, 0.12, 0.2, 0, 0.72, -0.86, col, { rx: 0.2 });   // seat + tail
+  d.box(0.3, 0.3, 0.4, 0, 0.36, 0.02, GUN); d.cyl(0.05, 0.05, 0.9, 0.14, 0.26, -0.45, CHROME, 'z', 8); // engine + exhaust
+  for (const sd of [-1, 1]) d.box(0.03, 0.72, 0.04, sd * 0.1, 0.62, 0.62, CHROME, { rx: 0.35 });          // front forks
+  d.box(0.66, 0.035, 0.035, 0, 0.98, 0.48, CHROME); for (const sd of [-1, 1]) d.sph(0.035, sd * 0.33, 0.98, 0.48, GBLACK);   // handlebar + grips
+  d.sph(0.09, 0, 0.88, 0.68, WHITE, 1, 1, 0.7); d.box(0.1, 0.05, 0.03, 0, 0.7, -0.98, TAIL, { lamp: true });       // headlight + tail lamp
+  d.box(0.06, 0.1, 0.04, 0, 0.9, 0.62, col); d.box(0.36, 0.5, 0.2, 0, 1.06, -0.36, suit, { rx: 0.4 });           // screen + rider torso
+  for (const sd of [-1, 1]) { d.box(0.09, 0.09, 0.5, sd * 0.2, 0.98, 0.1, suit, { rx: 0.3 }); d.box(0.1, 0.46, 0.14, sd * 0.2, 0.7, -0.4, suit, { rx: -0.3 }); }
+  d.sph(0.15, 0, 1.46, -0.12, col, 1, 1.05, 1.1); d.box(0.2, 0.07, 0.05, 0, 1.46, 0.02, GLASS);                   // helmet + visor
+}
 function kart(s: Spec, col: number[], d: Dress): void {
   const suit = [col[0] * 0.35 + 0.05, col[1] * 0.35 + 0.05, col[2] * 0.35 + 0.08];
   for (const sd of [-1, 1]) d.box(0.035, 0.035, 1.45, sd * 0.3, 0.1, 0.02, CHROME); for (const z of [-0.55, 0.0, 0.55]) d.box(0.65, 0.03, 0.03, 0, 0.1, z, CHROME);            // tube frame
@@ -534,7 +549,7 @@ function build(kind: CarKind, col: number[], stripe: number[] | undefined, lite:
   let liv: Liv | undefined = s.liv ? { ...s.liv, c1: acc ?? s.liv.c1 } : stripe ? { t: 'stripe', c1: stripe } : undefined;
   if (o?.livery === 'none') liv = undefined;
   else if (o?.livery && o.livery !== 'factory') liv = { t: o.livery, c1: acc ?? factoryAccent(kind) };
-  if (s.special === 'kart') kart(s, col, d); else if (s.special) tractor(s, col, d, s.special === 'loader');
+  if (s.special === 'moto') moto(s, col, d); else if (s.special === 'kart') kart(s, col, d); else if (s.special) tractor(s, col, d, s.special === 'loader');
   else { loft(s, col, d, liv); dress(s, col, d, kind, liv); }
   const groups = d.b.map((list) => (list.length ? mergeGeometries(list) : null));
   for (const list of d.b) for (const g of list) g.dispose();

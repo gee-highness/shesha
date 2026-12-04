@@ -51,7 +51,8 @@
 4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation; carjack keeps the stolen car's model (M7).
 5. M5 v3 (wheel done: hold Tab): cover. (Helicopter at 4+ stars done: searchlight, keeps player seen within 160 m; scripts/shots/heli.js.)
 6. M8 v2: more Act I-III missions (40-60), cutscene camera tracks, save-slot UI (slots 1-2 exist in the service), checkpoints.
-7. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
+7. M7 v2: motorbikes done (Ndlovu 250, Mamba 600, class Bike; no lean animation yet); still: bicycles, quads, boats, aircraft, trains, buses, ownership/garage, tyre bursts.
+8. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes
 - M3 v1 street clutter ~8-9 props/100 m verified; 8-min soak: 0 errors, heap stable.
