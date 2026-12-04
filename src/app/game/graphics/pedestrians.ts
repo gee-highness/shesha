@@ -35,6 +35,8 @@ export class Pedestrians {
   /** Debug: active pedestrian positions. */
   debug(): number[][] { return this.peds.filter((p) => p.active).map((p) => [Math.round(p.x), Math.round(p.z), Math.round(p.yaw * 100) / 100]); }
 
+  /** Standing people (for aim lock-on). */
+  targets(): { x: number; z: number }[] { return this.peds.filter((q) => q.active && q.down <= 0).map((q) => ({ x: q.x, z: q.z })); }
   setCount(f: number): void { this.count = Math.max(0, Math.floor(this.peds.length * f)); }
 
   private spawn(p: Ped, px: number, pz: number): boolean {

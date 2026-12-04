@@ -390,7 +390,7 @@ export class App implements AfterViewInit, OnDestroy {
       }
       { const h = Math.round(this.sceneManager.damage.health), hh = this.hudComponent; if (hh && hh.carHealth() !== h) hh.carHealth.set(h); }
       { const fpz = this.foot?.active ? this.foot.pos : this.vehicle.position, cls = wbAmb(this.sceneManager.worldBuilder, fpz.x, fpz.z); this.audioService.ambientTick(frameDelta, this.nightFactor > 0.5, cls, this.sceneManager.pedestrians?.witnesses(fpz.x, fpz.z, 25) ?? 0); }
-      this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
+      this.aimTick(); this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
       this.missionTick(frameDelta);
       if (!this.foot?.active)
       this.sceneManager.cameraRig.update(
@@ -733,8 +733,8 @@ export class App implements AfterViewInit, OnDestroy {
     }
   }
 
-  @HostListener('window:mousedown', ['$event']) onMouseDown(e: MouseEvent): void { if (e.button === 2) this.mouseLook = true; if (e.button === 0 && this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') { this.fireHeld = true; this.shoot(); } }
-  @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) this.mouseLook = false; if (e.button === 0) this.fireHeld = false; }
+  @HostListener('window:mousedown', ['$event']) onMouseDown(e: MouseEvent): void { if (e.button === 2) { this.mouseLook = true; this.aiming = true; } if (e.button === 0 && this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') { this.fireHeld = true; this.shoot(); } }
+  @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) { this.mouseLook = false; this.aiming = false; this.lockT = null; this.hudComponent?.lock.set(null); } if (e.button === 0) this.fireHeld = false; }
   @HostListener('window:wheel', ['$event']) onWheel(e: WheelEvent): void { if (this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') this.arsenal.cycle(e.deltaY > 0 ? 1 : -1); }
   @HostListener('window:contextmenu', ['$event']) onCtx(e: Event): void { if (this.started()) e.preventDefault(); }
   @HostListener('window:mousemove', ['$event']) onMouseMove(e: MouseEvent): void { this.wheelAim(e); if (this.mouseLook) { this.mlx += e.movementX * 0.012; this.mly += e.movementY * 0.012; } }
@@ -772,13 +772,24 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   /** Fire the pistol along the camera's view (on foot; ~3 rounds a second). */
+  private aiming = false; private lockT: { x: number; z: number } | null = null;
+  /** Aim mode (right mouse on foot): lock the nearest person / officer in front of the camera, show a reticle; shots go at them. */
+  private aimTick(): void {
+    const f = this.foot; if (!this.aiming || !f?.active || this.arsenal.def.melee) { if (this.lockT) { this.lockT = null; this.hudComponent?.lock.set(null); } return; }
+    const cam = this.sceneManager.cameraRig.camera, fwd = cam.getWorldDirection(new THREE.Vector3()); let best: { x: number; z: number } | null = null, bs = 1e9;
+    const all = [...(this.sceneManager.pedestrians?.targets() ?? []), ...(this.sceneManager.police?.targets() ?? [])];
+    for (const t of all) { const dx = t.x - f.pos.x, dz = t.z - f.pos.z, d = Math.hypot(dx, dz); if (d < 2 || d > 70) continue; const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fwd.x + dz * fwd.z) / (d * Math.hypot(fwd.x, fwd.z))))); if (ang > 0.6) continue; const sc = ang * 40 + d * 0.3; if (sc < bs) { bs = sc; best = t; } }
+    this.lockT = best;
+    if (best) { const v = new THREE.Vector3(best.x, f.pos.y + 1.2, best.z).project(cam); this.hudComponent?.lock.set({ x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight }); } else this.hudComponent?.lock.set(null);
+  }
   public shoot(): void {
     const f = this.foot; if (!f?.active || f.downT > 0 || f.swimming) return;
     const ar = this.arsenal, w = ar.def;
     if (!ar.trigger()) return;
     const cam = this.sceneManager.cameraRig.camera, d = cam.getWorldDirection(new THREE.Vector3());
-    f.yaw = Math.atan2(d.x, d.z);   // turn to face the shot
     const o = f.pos.clone(); o.y += f.crouching ? 0.95 : 1.35;
+    if (this.lockT) d.set(this.lockT.x - o.x, f.pos.y + 1.1 - o.y, this.lockT.z - o.z).normalize();   // locked on
+    f.yaw = Math.atan2(d.x, d.z);   // turn to face the shot
     const hit = this.sceneManager.fire(o, d, { pellets: w.pellets, spread: w.spread * (f.crouching ? 0.6 : 1) * (f.speed > 2 ? 1.8 : 1), range: w.range, dmg: w.dmg, melee: w.melee });
     if (w.melee) this.audioService.playCollision(0.35); else { this.audioService.playShot(); this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.03 + w.dmg * 0.001); }
     if (hit !== 'none') this.hapticsService.triggerImpulse('collision', 0.2, 0.3, 60);

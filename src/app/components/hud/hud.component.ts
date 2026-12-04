@@ -152,6 +152,7 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
           @for (i of [1, 2, 3, 4, 5]; track i) { <span [class]="i <= w.stars ? 'text-amber-300 drop-shadow-[0_0_6px_rgba(255,200,0,.8)]' : 'text-zinc-600/70'">★</span> }
         </div>
       }
+      @if (lock(); as l) { <div class="absolute pointer-events-none w-10 h-10 -ml-5 -mt-5 rounded-full border-2 border-red-500 shadow-[0_0_8px_rgba(255,0,0,.7)]" [style.left.px]="l.x" [style.top.px]="l.y"></div> }
       @if (wheel(); as w) {
         <div class="absolute inset-0 pointer-events-none flex items-center justify-center bg-black/35">
           <div class="relative w-[340px] h-[340px]">
@@ -291,6 +292,7 @@ export class HudComponent {
   /** Car condition 0..100. */
   readonly carHealth = signal(100);
   readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
+  readonly lock = signal<{ x: number; y: number } | null>(null);
   readonly wheel = signal<{ items: { name: string; own: boolean; ammo: string }[]; sel: number } | null>(null);
   sin(i: number, n: number): number { return Math.sin((i / n) * Math.PI * 2); }
   cos(i: number, n: number): number { return Math.cos((i / n) * Math.PI * 2); }
