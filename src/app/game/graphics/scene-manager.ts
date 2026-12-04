@@ -360,10 +360,11 @@ export class SceneManager {
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
     this.playerPos.copy(vehicle.position);
-    if (this.clutter) { this.clutter.update(fp.x, fp.z); (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['clutter'] = () => this.clutter?.density(); }
+    if (this.clutter) { this.clutter.update(fp.x, fp.z); (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['clutter'] = () => ({ ...this.clutter?.density(), loose: this.clutter?.looseCount, sample: (x: number, z: number) => this.clutter?.sample(x, z), knocked: this.clutter?.knockedCount }); }
     if (this.wildlife) {
       const cfg = vehicle.config, fq2 = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), onF = !!this.focus;
       const mine: CarBody[] = onF ? [] : [{ id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq2.x, fq2.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: 0, mass: cfg.massKg }];
+      this.clutter?.physics(dt, [...mine, ...this.carBodies()], onF ? { x: fp.x, z: fp.z, vx: this.footVel.x, vz: this.footVel.z } : null);
       const kill = this.wildlife.update(dt, fp.x, fp.z, [...mine, ...this.carBodies().filter((c) => c.id < 2000 || c.id >= 4000)], onF ? { x: fp.x, z: fp.z, v: Math.hypot(this.footVel.x, this.footVel.z) } : null);
       if (kill && !onF) { vehicle.velocity.multiplyScalar(0.96); this.onRoadKill?.(); }
       (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['wildlife'] = () => this.wildlife?.debug(); (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['animals'] = () => this.wildlife?.positions();

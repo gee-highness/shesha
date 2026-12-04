@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WorldBuilder } from './world-builder';
+import type { CarBody } from '../physics/collision';
 
 type Kind = 'bin' | 'bollard' | 'bench' | 'stall' | 'shelter' | 'crates' | 'post' | 'rock';
 const CAP = 520;
@@ -34,15 +35,23 @@ const hash = (a: number, b: number) => { const s = Math.sin(a * 12.9898 + b * 78
 export class Clutter {
   private meshes = new Map<Kind, THREE.InstancedMesh>(); private cx = 1e9; private cz = 1e9; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private v = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1);
   private placed = 0; private street = 0;
+  /** Static props placed in the current ring (for collision) and the ones already knocked loose (hidden from the static set). */
+  private list: { kind: Kind; x: number; z: number; y: number; yaw: number; s: number; key: string }[] = []; private knocked = new Set<string>();
+  private bodies: { kind: Kind; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; tilt: number; wy: number; wt: number; s: number; rest: number }[] = [];
+  private dyn = new Map<Kind, THREE.InstancedMesh>(); private DCAP = 48; static readonly LIGHT: Kind[] = ['bin', 'bollard', 'bench', 'crates', 'post', 'stall'];
+  /** A light prop near (x, z), for tests. */
+  sample(x: number, z: number): { x: number; z: number; kind: string } | null { let b = null as null | { x: number; z: number; kind: string }, bd = 1e9; for (const p of this.list) if (Clutter.LIGHT.includes(p.kind)) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; b = { x: p.x, z: p.z, kind: p.kind }; } } return b; }
+  get knockedCount(): number { return this.knocked.size; } get looseCount(): number { return this.bodies.length; }
   constructor(scene: THREE.Scene, private world: WorldBuilder) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.1 });
     for (const k of KINDS) { const im = new THREE.InstancedMesh(GEO[k]!(), mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; scene.add(im); this.meshes.set(k, im); }
+    for (const k of Clutter.LIGHT) { const im = new THREE.InstancedMesh(GEO[k]!(), mat, this.DCAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; scene.add(im); this.dyn.set(k, im); }
   }
 
   update(px: number, pz: number): void {
     if (Math.hypot(px - this.cx, pz - this.cz) < 35) return;
     this.cx = px; this.cz = pz;
-    const counts = new Map<Kind, number>(KINDS.map((k) => [k, 0])); this.placed = 0; this.street = 0; const R = 170;
+    const counts = new Map<Kind, number>(KINDS.map((k) => [k, 0])); this.placed = 0; this.street = 0; this.list.length = 0; const R = 170;
     for (const wi of this.world.waysNear(px, pz, R)) {
       const w = this.world.roadWays[wi]; if (w.c < 1 || w.c > 6 || w.u || w.dz || w.p.length < 4) continue;
       let carry = 0;
@@ -64,16 +73,53 @@ export class Clutter {
           const urban = this.world.classifySurfaceAt(sx, sz) === 8, r = hash(sx * 1.7, sz * 1.3);
           if (r > (urban ? 0.62 : 0.22)) continue;   // denser in town
           const kind: Kind = r < 0.1 ? 'bin' : r < 0.22 ? 'bollard' : r < 0.3 ? 'bench' : r < 0.4 ? (urban ? 'stall' : 'crates') : r < 0.45 ? 'shelter' : r < 0.55 ? 'post' : 'crates';
+          const key = kind + ':' + Math.round(sx * 2) + ',' + Math.round(sz * 2); if (this.knocked.has(key)) continue;
           const im = this.meshes.get(kind)!, n = counts.get(kind)!; if (n >= CAP) continue;
           const y = this.world.groundHeightAt(sx, sz, undefined);
           this.e.set(0, Math.atan2(x - sx, z - sz) + (hash(sx, sz) - 0.5) * 0.2, 0); this.q.setFromEuler(this.e);   // local +z faces the road
           this.v.set(sx, y, sz); this.s.setScalar(0.92 + hash(sz, sx) * 0.2); this.m.compose(this.v, this.q, this.s);
-          im.setMatrixAt(n, this.m); counts.set(kind, n + 1); this.placed++;
+          im.setMatrixAt(n, this.m); counts.set(kind, n + 1); this.placed++; this.list.push({ kind, x: sx, z: sz, y, yaw: this.e.y, s: this.s.x, key });
         }
         carry = (carry + L) % 6;
       }
     }
     for (const [k, im] of this.meshes) { im.count = counts.get(k)!; im.instanceMatrix.needsUpdate = true; }
+  }
+
+  /**
+   * Prop physics: cars (oriented boxes) and a walking player knock light props (bins, bollards, benches, crates, signs, stalls) loose.
+   * A loose prop is a small rigid body (gravity, ground bounce, friction, spin) drawn from its own instanced set until the cap recycles it.
+   */
+  physics(dt: number, bodies: CarBody[], foot: { x: number; z: number; vx: number; vz: number } | null): void {
+    let changed = false;
+    if (this.list.length) for (const p of this.list) {
+      let hit: { vx: number; vz: number; k: number } | null = null;
+      for (const b of bodies) {
+        const sp = Math.hypot(b.vx, b.vz); if (sp < 1.2) continue; const dx = p.x - b.x, dz = p.z - b.z; if (dx * dx + dz * dz > 64) continue;
+        const f = dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw), r = dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw);
+        if (Math.abs(f) < b.hl + 0.35 && Math.abs(r) < b.hw + 0.35) { hit = { vx: b.vx, vz: b.vz, k: 1.15 }; break; }
+      }
+      if (!hit && foot && Math.hypot(foot.vx, foot.vz) > 3.5 && Math.hypot(p.x - foot.x, p.z - foot.z) < 0.7) hit = { vx: foot.vx, vz: foot.vz, k: 0.6 };
+      if (!hit || !Clutter.LIGHT.includes(p.kind) || this.knocked.has(p.key)) continue;
+      this.knocked.add(p.key); changed = true;
+      if (this.bodies.length >= this.DCAP * 2) this.bodies.shift();
+      const sp = Math.hypot(hit.vx, hit.vz);
+      this.bodies.push({ kind: p.kind, x: p.x, y: p.y + 0.3, z: p.z, vx: hit.vx * hit.k + (Math.random() - 0.5) * 2, vy: 1.5 + sp * 0.18, vz: hit.vz * hit.k + (Math.random() - 0.5) * 2, yaw: p.yaw, tilt: 0, wy: (Math.random() - 0.5) * sp * 0.6, wt: (1 + Math.random()) * Math.min(8, sp * 0.5), s: p.s, rest: 0 });
+    }
+    if (changed) this.cx = 1e9;   // rebuild the static set without the loose props next update
+    const counts = new Map<Kind, number>();
+    for (const b of this.bodies) {
+      if (b.rest < 6) {
+        b.vy -= 9.81 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.yaw += b.wy * dt; b.tilt += b.wt * dt;
+        const gy = this.world.groundHeightAt(b.x, b.z, undefined) + 0.12 * b.s;
+        if (b.y < gy) { b.y = gy; if (b.vy < -0.6) { b.vy *= -0.3; b.wt *= 0.6; } else b.vy = 0; const f = Math.exp(-2.6 * dt); b.vx *= f; b.vz *= f; b.wy *= f; b.wt *= Math.exp(-3 * dt); }
+        if (Math.hypot(b.vx, b.vz) < 0.2 && Math.abs(b.vy) < 0.3) b.rest += dt; else b.rest = 0;
+        if (b.rest > 0.4) { const target = Math.round(b.tilt / (Math.PI / 2)) * (Math.PI / 2); b.tilt += (target - b.tilt) * Math.min(1, dt * 6); }
+      }
+      const im = this.dyn.get(b.kind); if (!im) continue; const n = counts.get(b.kind) ?? 0; if (n >= this.DCAP) continue;
+      this.e.set(b.tilt, b.yaw, 0, 'YXZ'); this.q.setFromEuler(this.e); this.v.set(b.x, b.y, b.z); this.s.setScalar(b.s); this.m.compose(this.v, this.q, this.s); im.setMatrixAt(n, this.m); counts.set(b.kind, n + 1);
+    }
+    for (const [k, im] of this.dyn) { im.count = counts.get(k) ?? 0; im.instanceMatrix.needsUpdate = true; }
   }
 
   /** Props per 100 m of street in the current ring. */

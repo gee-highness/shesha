@@ -47,6 +47,8 @@
 ## Physics v2 (done)
 - Tyres: thermal model (grip window 92 C), wear, punctures (crash / overheated bald tyre), wet-road grip + aquaplaning, water (lake bed, buoyancy, drag, flooded engine + tow), wind (gusts scale with wetness). Tests: scripts/physics_test.mjs tail ("tyre + environment physics"), scripts/shots/ford.js. Mechanic (phone) fits new tyres.
 
+- Props: bins/bollards/benches/crates/signs/stalls are knocked loose by cars and runners (rigid bodies: gravity, bounce, friction, spin, settle); scripts/shots/props.js.
+
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
