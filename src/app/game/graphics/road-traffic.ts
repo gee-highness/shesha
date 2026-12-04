@@ -65,7 +65,7 @@ export class RoadTraffic {
     for (let i = 0; i < this.N; i++) {
       const kind = MIX[i % MIX.length], col = kind === 'taxi' ? [0.95, 0.76, 0.08] : kind === 'police' || kind === 'ambulance' ? [0.96, 0.96, 0.95] : kind === 'fire' ? [0.8, 0.08, 0.06] : kind === 'garbage' ? [0.1, 0.45, 0.2] : PAINTS[(i * 7 + 3) % PAINTS.length];
       const g = makeCar(kind, col); g.visible = false;
-      g.userData['pc'] = new THREE.Color(col[0], col[1], col[2]); g.userData['ps'] = [1, 1, 1];
+      g.userData['kind'] = kind; g.userData['pc'] = new THREE.Color(col[0], col[1], col[2]); g.userData['ps'] = [1, 1, 1];
       this.scene.add(g);
       this.agents.push({ dzs: [], cruise: 12, obj: g, pts: [], seg: 0, s: 0, speed: 0, w: 6, cum: [], len: 0 });
     }
@@ -121,11 +121,11 @@ export class RoadTraffic {
   /** Emergency vehicles with sirens on (set each frame): nearby traffic slows to a crawl. */
   sirens: { x: number; z: number }[] = [];
   /** Carjack: the nearest traffic car within `maxD` leaves the simulation (respawns out of sight); returns where it stood. */
-  take(px: number, pz: number, maxD: number): { x: number; y: number; z: number; yaw: number } | null {
+  take(px: number, pz: number, maxD: number): { x: number; y: number; z: number; yaw: number; kind: string } | null {
     let best = -1, bd = maxD;
     this.agents.forEach((a, i) => { if (!a.obj.visible) return; const b = this.body(a, i), d = Math.hypot(b.x - px, b.z - pz) - b.hw; if (d < bd) { bd = d; best = i; } });
     if (best < 0) return null;
-    const a = this.agents[best], b = this.body(a, best), out = { x: b.x, y: a.obj.position.y, z: b.z, yaw: b.yaw };
+    const a = this.agents[best], b = this.body(a, best), out = { x: b.x, y: a.obj.position.y, z: b.z, yaw: b.yaw, kind: (a.obj.userData['kind'] as string) ?? '' };
     a.obj.visible = false; this.respawn(a, px, pz); return out;
   }
   /** A collision shoved this car: lose speed in proportion to the hit. */

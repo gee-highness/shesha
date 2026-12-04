@@ -48,13 +48,14 @@
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
 3. M2 rest: rocks, more vegetation species, KTX2 PBR sets. (Road wear done: world-space patches/cracks/oil on asphalt via `userData.wear`.)
-4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation; carjack keeps the stolen car's model (M7).
+4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation.
 5. M5 v3 (wheel done: hold Tab): cover. (Helicopter at 4+ stars done: searchlight, keeps player seen within 160 m; scripts/shots/heli.js.)
 6. M8 v2: Acts II+III added (7 more missions, 10 total); still: 30+ more missions, cutscene camera tracks, save-slot UI (slots 1-2 exist in the service), checkpoints.
 7. M7 v2: motorbikes done (Ndlovu 250, Mamba 600, class Bike; no lean animation yet); still: bicycles, quads, boats, aircraft, trains, buses, ownership/garage, tyre bursts.
 8. M9: phone car dealer + ownership done (progress.owned persisted); still: clothes/barber shops, properties, character creator, social feed.
 9b. M9: properties (rent) + social feed done.
 10b. M6: ambulances, fire trucks and refuse lorries now drive in traffic.
+10c. M4: stolen cars now keep their body model (catalogue match by generated kind).
 11. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes

@@ -749,7 +749,7 @@ export class App implements AfterViewInit, OnDestroy {
   public toggleFoot(backToCar = false): void {
     const wb = this.sceneManager.worldBuilder; if (!wb.ready || this.isPhotoMode()) return;
     this.foot ??= new OnFoot(this.sceneManager.scene, wb);
-    const v = this.vehicle, rig = this.sceneManager.cameraRig, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(f.x, f.z);
+    let v = this.vehicle; const rig = this.sceneManager.cameraRig, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(f.x, f.z);
     const W = (v.config.bodyWidthM ?? v.config.trackWidthM + 0.28);
     if (!this.foot.active) {
       if (v.velocity.length() > 2.5) { this.raceSvc.flash('Slow down to get out.', 1500); return; }
@@ -765,7 +765,8 @@ export class App implements AfterViewInit, OnDestroy {
     if (dOwn > 3 && !backToCar) {   // not by our car: carjack a traffic car within reach (the driver flees; the car is ours)
       const t = this.sceneManager.takeTrafficCar(p.x, p.z, 3);
       if (!t) { this.raceSvc.flash('No car within reach.', 1200); return; }
-      v.position.set(t.x, wb.groundHeightAt(t.x, t.z, t.y + 1) + 0.6, t.z); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
+      const stolen = CAR_CATALOG.find((c) => c.gen === t.kind); if (stolen && stolen.id !== this.currentCar().id) this.onChooseCar(stolen);   // the stolen car keeps its model
+      v = this.vehicle; v.position.set(t.x, wb.groundHeightAt(t.x, t.z, t.y + 1) + 0.6, t.z); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
       v.velocity.set(0, 0, 0); v.angularVelocity.set(0, 0, 0); this.foot.hijacks++; this.progress.count('carjacks'); this.sceneManager.reportCrime('carjack');
     }
     this.foot.leave(); rig.body = this.carDims; this.sceneManager.focus = null;
