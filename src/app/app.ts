@@ -21,6 +21,7 @@ import { SettingsService } from './services/settings.service';
 import { DriveStateService } from './services/drive-state.service';
 import { RaceService } from './services/race.service';
 import { HelpComponent } from './components/help/help.component';
+import { PhoneComponent } from './components/phone/phone.component';
 import { NavigationService } from './services/navigation.service';
 import { AudioService } from './services/audio.service';
 import { TuningService } from './services/tuning.service';
@@ -54,7 +55,7 @@ import { TouchControlsComponent } from './components/touch-controls/touch-contro
 
 @Component({
   selector: 'app-root',
-  imports: [ControllerSetupComponent, MultiplayerComponent, HelpComponent, 
+  imports: [ControllerSetupComponent, MultiplayerComponent, HelpComponent, PhoneComponent, 
     CommonModule,
     MatIconModule,
     HudComponent,
@@ -116,6 +117,7 @@ export class App implements AfterViewInit, OnDestroy {
   readonly started = signal<boolean>(false);
   readonly showCars = signal<boolean>(false);
   readonly showPadSetup = signal<boolean>(false);
+  readonly showPhone = signal<boolean>(false);
   readonly currentCar = signal<CarDef>(DEFAULT_CAR);
 
   public onChooseCar(def: CarDef): void {
@@ -238,12 +240,8 @@ export class App implements AfterViewInit, OnDestroy {
         this.vehicle.angularVelocity.set(0, 0, 0);
         this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.yaw);
         // continue where the autosave left off (position, car, clock, weather)
-        const g = this.progress.read(0), wb = this.sceneManager.worldBuilder;
-        if (g?.pos && !/[?&]fresh/.test(location.search)) {
-          const [x, y, z, yaw] = g.pos; this.vehicle.position.set(x, wb.groundHeightAt(x, z, y + 2) + 0.9, z); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-          const def = CAR_CATALOG.find((c) => c.id === g.car); if (def && def.id !== this.currentCar().id) this.onChooseCar(def);
-          if (g.hour !== null) this.envService.setTimeOfDay(g.hour);
-        }
+        const g = this.progress.read(0);
+        if (g?.pos && !/[?&]fresh/.test(location.search)) this.restore(g);
         this.progress.snapshot = () => { const v = this.vehicle, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion); return { pos: [Math.round(v.position.x * 10) / 10, Math.round(v.position.y * 10) / 10, Math.round(v.position.z * 10) / 10, Math.round(Math.atan2(f.x, f.z) * 100) / 100], car: this.currentCar().id, hour: this.envService.timeOfDayHours(), weather: this.envService.weather() }; };
       });
 
@@ -646,6 +644,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyJ') { this.mp.menu.update((v) => !v); return; }
     if (event.code === 'KeyE') { this.toggleFoot(); return; }
     if (event.code === 'KeyZ') { this.shoot(); return; }
+    if (event.code === 'KeyU') { this.showPhone.update((v) => !v); return; }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { this.keySprint = true; return; }
     switch (event.code) {
       case 'ArrowLeft':
@@ -787,6 +786,22 @@ export class App implements AfterViewInit, OnDestroy {
       if (!m) { if (o) hud.objective.set(null); }
       else { const text = m.steps[this.missions.step].text; if (!o || o.text !== text || o.t !== t) hud.objective.set({ title: m.name.toUpperCase(), text, t: m.steps[this.missions.step].t ? t : 0 }); }
     }
+  }
+
+  /** Put the world back as a save left it (position, car, clock). */
+  private restore(g: import('./services/progress.service').SaveGame): void {
+    const wb = this.sceneManager.worldBuilder;
+    if (this.foot?.active) { this.foot.leave(); this.sceneManager.cameraRig.body = this.carDims; this.sceneManager.focus = null; }
+    if (g.pos) { const [x, y, z, yaw] = g.pos; this.vehicle.position.set(x, wb.groundHeightAt(x, z, y + 2) + 0.9, z); this.vehicle.velocity.set(0, 0, 0); this.vehicle.angularVelocity.set(0, 0, 0); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw); }
+    const def = CAR_CATALOG.find((c) => c.id === g.car); if (def && def.id !== this.currentCar().id) this.onChooseCar(def);
+    if (g.hour !== null) this.envService.setTimeOfDay(g.hour);
+  }
+  public loadSlot(i: number): void { const g = this.progress.load(i); if (!g) return; this.missions?.fail('Loaded a save.'); this.sceneManager.police?.clear(); this.restore(g); this.showPhone.set(false); this.raceSvc.flash(i ? `Loaded slot ${i}` : 'Loaded autosave', 1500); }
+  public phoneGps(k: string): void {
+    const wb = this.sceneManager.worldBuilder, snaps = wb.meta.snaps ?? {};
+    const m = k.startsWith('@') ? null : this.missions?.available().find((q) => q.id === k);
+    const at = k.startsWith('@') ? snaps[k.slice(1)] : m ? (typeof m.start === 'string' ? snaps[m.start] : m.start) : null;
+    if (at) { this.nav.set(at[0], at[1]); this.raceSvc.flash('GPS set', 1200); } this.showPhone.set(false);
   }
 
   public resetCarUpright(): void {

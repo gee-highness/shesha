@@ -1,0 +1,82 @@
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ProgressService, type SaveGame } from '../../services/progress.service';
+import type { MissionDef } from '../../game/missions';
+
+type App = 'home' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves';
+const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fairview'], ['ngwane_park', 'Ngwane Park'], ['moneni', 'Moneni'], ['matsapha', 'Matsapha'], ['kwaluseni', 'Kwaluseni'], ['airport', 'Airport']];
+
+/** The in-game phone (M9 v1): jobs (missions), GPS to places, bank, stats, save / load slots. */
+@Component({
+  selector: 'app-phone',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="fixed inset-0 z-40" (click)="closed.emit()">
+      <div class="absolute right-24 bottom-6 max-sm:right-3 w-[280px] h-[520px] max-h-[85vh] rounded-[2rem] bg-zinc-950/95 border-4 border-zinc-700 shadow-2xl text-white flex flex-col overflow-hidden" (click)="$event.stopPropagation()">
+        <div class="flex justify-between px-5 pt-3 text-[11px] text-zinc-400 font-mono"><span>MTN·SZ</span><span>E{{ progress.cash() }}</span></div>
+        <div class="flex items-center gap-2 px-4 py-2 border-b border-white/10">
+          @if (app() !== 'home') { <button class="text-amber-300 text-sm" (click)="app.set('home')">‹ Back</button> }
+          <div class="font-black tracking-widest text-sm uppercase flex-1 text-center">{{ app() === 'home' ? 'iSheshaPhone' : app() }}</div>
+          <button class="text-zinc-400" (click)="closed.emit()">✕</button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-4 text-sm space-y-2">
+          @switch (app()) {
+            @case ('home') {
+              <div class="grid grid-cols-3 gap-3">
+                @for (a of apps; track a[0]) {
+                  <button class="aspect-square rounded-2xl bg-zinc-800 hover:bg-zinc-700 flex flex-col items-center justify-center gap-1" (click)="app.set(a[0])"><span class="text-2xl">{{ a[1] }}</span><span class="text-[10px] uppercase tracking-wider">{{ a[0] }}</span></button>
+                }
+              </div>
+            }
+            @case ('jobs') {
+              @for (m of missions(); track m.id) {
+                <div class="rounded-xl bg-zinc-800 p-3"><div class="font-bold">{{ m.name }} <span class="text-emerald-300 font-mono">E{{ m.reward }}</span></div><div class="text-xs text-zinc-400 mb-2">{{ m.giver }} · {{ m.brief }}</div>
+                  <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="gpsTo.emit(m.id)">Mark on GPS</button></div>
+              } @empty { <div class="text-zinc-400">No jobs right now. You have done them all, sir.</div> }
+            }
+            @case ('gps') {
+              @for (p of places; track p[0]) { <button class="w-full text-left rounded-xl bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="gpsTo.emit('@' + p[0])">{{ p[1] }}</button> }
+            }
+            @case ('bank') {
+              <div class="rounded-xl bg-zinc-800 p-3"><div class="text-xs text-zinc-400">Cash (lost to hospital bills)</div><div class="text-2xl font-mono">E{{ progress.cash() }}</div></div>
+              <div class="rounded-xl bg-zinc-800 p-3"><div class="text-xs text-zinc-400">Standard Bank account (safe)</div><div class="text-2xl font-mono">E{{ progress.bank() }}</div></div>
+              <div class="flex gap-2"><button class="flex-1 rounded-lg bg-emerald-500 text-black font-bold py-2" (click)="progress.deposit(progress.cash())">Deposit all</button>
+                <button class="flex-1 rounded-lg bg-zinc-700 font-bold py-2" (click)="withdraw(500)">Withdraw 500</button></div>
+            }
+            @case ('stats') {
+              @for (s of stats(); track s[0]) { <div class="flex justify-between border-b border-white/5 py-1"><span class="text-zinc-400 capitalize">{{ s[0] }}</span><span class="font-mono">{{ s[1] }}</span></div> } @empty { <div class="text-zinc-400">Nothing yet.</div> }
+            }
+            @case ('saves') {
+              @for (g of slots(); track $index) {
+                <div class="rounded-xl bg-zinc-800 p-3">
+                  <div class="font-bold">{{ $index === 0 ? 'Autosave' : 'Slot ' + $index }}</div>
+                  <div class="text-xs text-zinc-400">{{ g ? (when(g) + ' · E' + g.cash) : 'Empty' }}</div>
+                  <div class="flex gap-2 mt-2">
+                    @if ($index > 0) { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="progress.save($index); refresh()">Save</button> }
+                    @if (g) { <button class="text-xs rounded-lg bg-zinc-600 px-3 py-1 font-bold" (click)="load.emit($index)">Load</button> }
+                  </div>
+                </div>
+              }
+            }
+          }
+        </div>
+      </div>
+    </div>
+  `,
+})
+export class PhoneComponent {
+  progress = inject(ProgressService);
+  missions = input<MissionDef[]>([]);
+  closed = output<void>();
+  /** a mission id, or '@place' */
+  gpsTo = output<string>();
+  load = output<number>();
+  readonly app = signal<App>('home');
+  readonly apps: [App, string][] = [['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
+  readonly places = PLACES;
+  readonly slots = signal<(SaveGame | null)[]>(this.progress.slots());
+  refresh(): void { this.slots.set(this.progress.slots()); }
+  stats(): [string, number][] { return Object.entries(this.progress.stats).filter(([k]) => !k.startsWith('debt')).map(([k, v]) => [k.replace('-', ' '), v]); }
+  when(g: SaveGame): string { return new Date(g.at).toLocaleString(); }
+  withdraw(n: number): void { const k = Math.min(n, this.progress.bank()); this.progress.bank.update((b) => b - k); this.progress.cash.update((c) => c + k); }
+}

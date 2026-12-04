@@ -64,6 +64,9 @@
     ></app-photo-mode>
   }
 
+  @if (showPhone()) {
+    <app-phone [missions]="missions?.available() ?? []" (closed)="showPhone.set(false)" (gpsTo)="phoneGps($event)" (load)="loadSlot($event)"></app-phone>
+  }
   @if (showHelp()) {
     <app-help (closeModal)="showHelp.set(false)"></app-help>
   }

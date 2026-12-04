@@ -30,8 +30,8 @@ export class HelpComponent {
   closeModal = output<void>();
   readonly pad: Row[] = [
     { k: 'Left stick', a: 'Steer' }, { k: 'Right stick', a: 'Look around (eases back to centre)' }, { k: 'R3', a: 'Recentre view' }, { k: 'L3', a: 'Horn (hold)' },
-    { k: 'R2 / L2', a: 'Accelerate / brake & reverse' }, { k: 'R1 / L1', a: 'Gear up / down' },
-    { k: 'Cross (A)', a: 'Handbrake' }, { k: 'Circle (B)', a: 'Look back (hold)' }, { k: 'Square (X)', a: 'Change camera' }, { k: 'Triangle (Y)', a: 'Reset car upright (hold)' },
+    { k: 'R2 / L2', a: 'Accelerate / brake & reverse' }, { k: 'R1 / L1', a: 'Gear up / down · on foot: R1 fires' }, { k: 'Cross while stopped', a: 'Start a mission at an amber beacon' },
+    { k: 'Cross (A)', a: 'Handbrake' }, { k: 'Circle (B)', a: 'Look back (hold)' }, { k: 'Square (X)', a: 'Change camera' }, { k: 'Triangle (Y)', a: 'Tap: get in / out of a car (or carjack) · hold: reset car upright' },
     { k: 'D-pad ◀ / ▶', a: 'Left / right indicator (cancels itself after the turn)' }, { k: 'D-pad ▲', a: 'Headlights: off → low → high' }, { k: 'D-pad ▼', a: 'Hazard lights' },
     { k: 'Options (Menu)', a: 'GPS map' }, { k: 'Home (PS)', a: 'Photo mode' },
     { k: 'Share + ▲ / ▼', a: 'Weather / graphics quality' }, { k: 'Share + ◀ / ▶', a: 'Car select / FPS counter' },
@@ -42,6 +42,8 @@ export class HelpComponent {
     { k: ', and .', a: 'Left / right indicator' }, { k: 'X', a: 'Hazard lights' }, { k: 'L', a: 'Headlights' }, { k: 'B', a: 'Horn (hold)' },
     { k: 'C', a: 'Camera' }, { k: 'R', a: 'Reset car' }, { k: 'M', a: 'Map' }, { k: 'P', a: 'Photo mode' }, { k: 'T', a: 'Telemetry' }, { k: 'V', a: 'Cars' },
     { k: 'G', a: 'Weather' }, { k: 'Q', a: 'Graphics quality' }, { k: 'H', a: 'Vibration' }, { k: 'N', a: 'Street races (1-7 picks an event; N again abandons)' }, { k: 'F', a: 'FPS' }, { k: 'I / F1 / ?', a: 'This help' },
+    { k: 'E', a: 'Get in / out of a car; next to traffic: carjack' }, { k: 'Shift', a: 'Sprint on foot (stamina)' }, { k: 'Space (on foot)', a: 'Jump' },
+    { k: 'Left click / Z', a: 'Fire (on foot)' }, { k: 'Enter', a: 'Start a mission at an amber beacon' }, { k: 'U', a: 'Phone: missions, GPS, bank, saves' },
   ];
   readonly map: Row[] = [
     { k: 'Left stick / drag', a: 'Pan' }, { k: 'R2 / L2 · wheel', a: 'Zoom in / out' }, { k: 'Cross (A) · click', a: 'Set waypoint' }, { k: 'Square (X) · Del', a: 'Clear waypoint' },

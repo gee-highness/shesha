@@ -1,6 +1,6 @@
 # CONTINUE — live status (update every session)
 
-**Plan:** `docs/GTA6_PLAN.md` · **Version:** 0.7.0 (M0 + M1; release pending owner: PR → main, run Release with tag v0.7.0) · since then on branch: M2 part, M4 v1, M5 v1
+**Plan:** `docs/GTA6_PLAN.md` · **Version:** 0.8.0 on branch (M0, M1, M2 part, M4 v1, M5 v1, M8 v1, M9 phone v1). Release pending owner go-ahead: PR → main, Release tag v0.8.0
 
 ## Done
 - v0.6.1: car-within-a-car fix, lamps, hitboxes, cameras, tree handoff, permanent `releases/latest` download links.
@@ -30,10 +30,11 @@
   timers, fail on WASTED/BUSTED/timeout, beacons, GPS to the target, objective HUD, Enter / pad Cross to accept); Act I chain:
   Kombi Rush -> Borrowed Wheels -> Feel the Heat. `services/progress.service.ts`: autosave (30 s + page hide; `?fresh` skips restore)
   of position, car, clock, cash/bank, stats; fines, hospital bills, race prizes, mission rewards; cash on HUD. Check: `missions.js`.
+- **M9 phone v1:** `components/phone` (U): jobs (mark mission on GPS), GPS to places, bank (deposit/withdraw), stats, save/load slots.
+  Check: `phone.js`. Help screen lists all new controls.
 
 ## Next
-1. Bump version to 0.7.0 (package.json, package-lock lines 3 & 9,
-   android/app/build.gradle versionCode), HANDOFF entry, ask owner to merge + run Release `v0.7.0`.
+1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
 3. M2 rest: road wear/decals, rocks, more vegetation species, KTX2 PBR sets.
 4. M4 v2: crouch, climb/vault, swim, ragdoll + get-up, foot IK, proper door animation; carjack keeps the stolen car's model (M7).
