@@ -53,6 +53,7 @@
 
 - Trailer (Digit8): hitch physics (swing, wag, jackknife) + towed mass; test in physics suite.
 
+- M4 ragdoll-lite: knocked-down avatar tumbles while airborne/sliding, lies flat, then pushes up over last 0.7 s (on-foot.ts draw). Tested scripts/shots/ragdoll.js (get-up pitch 1.57->0). Not a joint ragdoll; peds are not ragdolled yet.
 - M5 cover: crouch against wall/prop (within 20 cm) = inCover, hurt() x0.35, HUD shows COVER. Tested scripts/shots/cover.js. No cover-to-cover moves/blind fire yet.
 - M4 vault/mantle (on-foot.ts): jump into a ledge = vault (vaults++), blocked wall-high step + jump + W = mantle (climbs++). Tested: scripts/shots/vault.js (1.6 m ledge reached, vaults=1; mantle branch itself untested).
 ## Next
