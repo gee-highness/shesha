@@ -131,3 +131,46 @@ console.log('\n== car vs car');
   run('T-bone 50 km/h into its rear door', (v, b) => { v.velocity.set(0, 0, 13.9); b.yaw = Math.PI / 2; b.x = 1.2; }, 90);
   run('offset head-on, both 40 km/h', (v, b) => { v.velocity.set(0, 0, 11.1); b.yaw = Math.PI; b.vz = -11.1; b.x = 1.0; }, 90);
 }
+
+// ---------------- tyre thermal / wear / wet / puncture / water / wind (physics v2)
+console.log('\n== tyre + environment physics');
+let fails2 = 0; const check = (name, ok, info = '') => { if (!ok) fails2++; console.log('%s %s %s', ok ? 'OK  ' : 'FAIL', name, info); };
+const brakeDist = (v) => { v.velocity.set(0, 0, 27.78); v.throttle = 0; v.brake = 1; let d = 0, t = 0; while (kmh(v) > 2 && t < 15) { v.updatePhysics(DT, ground); d += v.velocity.length() * DT; t += DT; } return d; };
+{ // temperature rises when cornering hard, and cools down again
+  const v = mk('AWD_GRIP'); settle(v, 1); v.velocity.set(0, 0, 100 / 3.6); v.steerInput = 0.9;
+  for (let i = 0; i < 20 / DT; i++) { const err = 100 - kmh(v); v.throttle = Math.max(0, Math.min(1, err * 0.08)); v.brake = Math.max(0, Math.min(1, -err * 0.08)); v.updatePhysics(DT, ground); }
+  const hot = v.wheels[0].temperatureC, wear = v.wheels[0].wearPct; v.steerInput = 0; v.velocity.set(0, 0, 25); v.quaternion.identity(); v.angularVelocity.set(0, 0, 0);
+  for (let i = 0; i < 60 / DT; i++) { v.throttle = 0.15; v.updatePhysics(DT, ground); }
+  check('tyres heat up cornering hard', hot > 80, `(${hot.toFixed(0)} C front-left, wear ${wear.toFixed(2)}%)`);
+  check('tyres cool again when driven straight', v.wheels[0].temperatureC < hot - 10, `(${v.wheels[0].temperatureC.toFixed(0)} C)`);
+  check('tyre wear accumulates but stays sane', wear > 0 && wear < 20);
+}
+{ // cold tyres brake a bit longer than warm ones
+  const cold = mk('AWD_GRIP'); settle(cold, 1); for (const w of cold.wheels) w.temperatureC = 25;
+  const warm = mk('AWD_GRIP'); settle(warm, 1); for (const w of warm.wheels) w.temperatureC = 92;
+  const dc = brakeDist(cold), dw = brakeDist(warm); check('cold tyres brake longer than warm', dc > dw * 1.03, `(${dc.toFixed(1)} m vs ${dw.toFixed(1)} m)`);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); for (const w of a.wheels) w.temperatureC = 92; for (const w of b.wheels) w.temperatureC = 92; a.wetness = 0; b.wetness = 1;
+  const d0 = brakeDist(a), d1 = brakeDist(b); check('wet road lengthens braking', d1 > d0 * 1.2, `(${d0.toFixed(1)} m dry, ${d1.toFixed(1)} m wet)`);
+  const c = mk('AWD_GRIP'), d = mk('AWD_GRIP'); settle(c, 1); settle(d, 1); c.wetness = d.wetness = 1; for (const w of d.wheels) w.wearPct = 90;
+  c.velocity.set(0, 0, 33); d.velocity.set(0, 0, 33); c.steerInput = d.steerInput = 0.25; let gc = 0, gd = 0; for (let i = 0; i < 2 / DT; i++) { c.updatePhysics(DT, ground); d.updatePhysics(DT, ground); gc += Math.abs(c.gForceLateral); gd += Math.abs(d.gForceLateral); }
+  check('bald tyres aquaplane worse in the wet at speed', gd < gc * 0.95, `(${(gc / 120).toFixed(2)} g new, ${(gd / 120).toFixed(2)} g bald)`);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); for (const w of a.wheels) w.temperatureC = 92; for (const w of b.wheels) w.temperatureC = 92; b.puncture(0);
+  a.velocity.set(0, 0, 20); b.velocity.set(0, 0, 20); for (let i = 0; i < 1 / DT; i++) { a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
+  check('punctured tyre loses grip', b.wheels[0].gripFactor < a.wheels[0].gripFactor * 0.6, `(${b.wheels[0].gripFactor.toFixed(2)} vs ${a.wheels[0].gripFactor.toFixed(2)})`);
+  b.service(); check('service() fits new tyres', !b.wheels[0].punctured && b.wheels[0].wearPct === 0);
+}
+{ // water: a car driven into a pond slows hard, floats (does not sink to the bed), and an engine under water stalls
+  const v = mk('AWD_GRIP'); settle(v, 1); v.waterAt = (x, z) => (z > 20 ? 1.2 : null); v.velocity.set(0, 0, 20);
+  let minY = 9, nan = false; for (let i = 0; i < 12 / DT; i++) { v.throttle = 1; v.updatePhysics(DT, ground); minY = Math.min(minY, v.position.y); if (!isFinite(v.position.y)) nan = true; }
+  check('car slows in water', kmh(v) < 40, `(${kmh(v).toFixed(0)} km/h)`); check('car is buoyant, finite', !nan && minY > -1.5, `(min y ${minY.toFixed(2)})`);
+  check('deep water drowns the engine', v.engineDead || v.waterDepth < 0.9, `(depth ${v.waterDepth.toFixed(2)}, dead ${v.engineDead})`);
+  v.service(); check('service() restarts a drowned engine', !v.engineDead);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'), c = mk('AWD_GRIP'); for (const v of [a, b, c]) settle(v, 1); b.wind.set(15, 0, 0); c.wind.set(0, 0, -15); for (const v of [a, b, c]) v.velocity.set(0, 0, 28);
+  let la = 0, lb = 0; for (let i = 0; i < 2 / DT; i++) { for (const v of [a, b, c]) { v.throttle = 0; v.updatePhysics(DT, ground); } la += a.wheels.reduce((s, w) => s + Math.abs(w.lateralForceN), 0); lb += b.wheels.reduce((s, w) => s + Math.abs(w.lateralForceN), 0); }
+  check('crosswind loads the tyres sideways', lb > la + 50 * 120 * 0.5, `(sum lateral ${(lb / 120).toFixed(0)} N vs ${(la / 120).toFixed(0)} N)`);
+  check('headwind slows the car more than still air', c.velocity.z < a.velocity.z - 0.15, `(${c.velocity.z.toFixed(2)} vs ${a.velocity.z.toFixed(2)} m/s)`);
+}
+console.log(fails2 ? `\nPHYSICS v2: ${fails2} FAILED` : '\nPHYSICS v2: all checks passed');

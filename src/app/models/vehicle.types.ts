@@ -86,6 +86,11 @@ export interface WheelState {
   surfaceClass: number;
   surfaceName: string;
   surfaceGrip: number;
+  /** Tyre wear 0 (new) .. 100 (bald) and a flat / burst tyre. */
+  wearPct: number;
+  punctured: boolean;
+  /** Fraction of the grip left after temperature, wear, wetness and punctures (1 = full). */
+  gripFactor: number;
 }
 
 export interface VehicleTelemetry {

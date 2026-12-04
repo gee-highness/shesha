@@ -392,6 +392,10 @@ export class WorldBuilder {
     const rs = this.roadSurface(x, z, y); const road = rs?.way ?? null;
     const pt = road ? null : this.pavementTop(x, z), pave = pt !== null;
     let height = rs ? rs.h : this.calculateRawTerrainHeight(x, z) + (pt ?? 0);
+    if (!rs && !road && !pave && this.waters.length) {   // open water: the car sinks to the lake bed, which shelves away from the bank
+      const wy = this.waterAt(x, z);
+      if (wy !== null) { let din = 0; for (const r of [3, 6, 12]) if (this.waterAt(x + r, z) !== null && this.waterAt(x - r, z) !== null && this.waterAt(x, z + r) !== null && this.waterAt(x, z - r) !== null) din = r; height = Math.min(height, wy - 0.15 - Math.min(2.2, din * 0.18)); }
+    }
     if (rs && !rs.elev) height += this.bumpAt(x, z);
     if (road?.rg) height += 0.035 * Math.sin(x * 3.1 + z * 2.3) * Math.sin(x * 1.7 - z * 2.9) + 0.02 * Math.sin(x * 7.3 + z * 5.1); // washboard / potholes on roads tagged rough
     const e = 2.5; let normal: THREE.Vector3;
