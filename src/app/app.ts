@@ -354,8 +354,14 @@ export class App implements AfterViewInit, OnDestroy {
       this.audioService.setHorn(this.drive.horn());
       this.sceneManager.setLights(this.drive.headlights(), this.drive.leftOn, this.drive.rightOn, this.vehicle.brake > 0.15 || this.vehicle.handbrake, this.vehicle.reverse, this.nightFactor);
       this.drive.impact.update((v) => (v > 0.01 ? v * Math.exp(-3.2 * frameDelta) : 0));
-      if (this.foot?.active) { this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw(); }
-      else this.sceneManager.cameraRig.update(
+      if (this.foot?.active) {
+        this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw();
+        if (this.foot.wasted) { this.raceSvc.flash('WASTED', 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
+        const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina);
+        if (!hf || hf.health !== fh || hf.stamina !== fs) this.hudComponent?.foot.set({ health: fh, stamina: fs });
+      } else if (this.hudComponent?.foot()) this.hudComponent.foot.set(null);
+      if (!this.foot?.active)
+      this.sceneManager.cameraRig.update(
         frameDelta,
         this.vehicle.position,
         this.vehicle.quaternion,
@@ -690,7 +696,7 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   /** E / Triangle: get out (slow enough), or get back in / carjack the nearest car within reach. */
-  public toggleFoot(): void {
+  public toggleFoot(backToCar = false): void {
     const wb = this.sceneManager.worldBuilder; if (!wb.ready || this.isPhotoMode()) return;
     this.foot ??= new OnFoot(this.sceneManager.scene, wb);
     const v = this.vehicle, rig = this.sceneManager.cameraRig, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(f.x, f.z);
@@ -706,7 +712,7 @@ export class App implements AfterViewInit, OnDestroy {
       this.sceneManager.focus = this.foot.pos; return;
     }
     const p = this.foot.pos, dOwn = Math.hypot(p.x - v.position.x, p.z - v.position.z) - W / 2;
-    if (dOwn > 3) {   // not by our car: carjack a traffic car within reach (the driver flees; the car is ours)
+    if (dOwn > 3 && !backToCar) {   // not by our car: carjack a traffic car within reach (the driver flees; the car is ours)
       const t = this.sceneManager.takeTrafficCar(p.x, p.z, 3);
       if (!t) { this.raceSvc.flash('No car within reach.', 1200); return; }
       v.position.set(t.x, wb.groundHeightAt(t.x, t.z, t.y + 1) + 0.6, t.z); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);

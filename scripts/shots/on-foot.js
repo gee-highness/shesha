@@ -27,4 +27,10 @@ if (cars.length) {
   await p.evaluate(([x, z, hw]) => { const f = window.__shesha.foot(); f.pos.set(x + hw + 0.6, f.pos.y, z); window.__shesha.toggleFoot(); }, cars[0]);
   await p.waitForTimeout(500); const s3 = await st(); console.log('carjack', JSON.stringify(s3), 'car now near', cars[0].slice(0, 2).map((n) => n.toFixed(1)));
 }
+// fall damage: drop from 9 m above the ground
+await p.keyboard.press('KeyE'); await p.waitForTimeout(800);
+await p.evaluate(() => { const f = window.__shesha.foot(); f.pos.y += 9; f.grounded = false; f.peakY = f.pos.y; });
+for (let i = 0; i < 40 && !(await p.evaluate(() => window.__shesha.foot().grounded)); i++) await p.waitForTimeout(500);
+console.log('after 9 m fall', JSON.stringify(await p.evaluate(() => { const f = window.__shesha.foot(); return { health: Math.round(f.health), down: +f.downT.toFixed(2), g: f.grounded }; })));
+await p.screenshot({path: pre + '-hud.png'});
 await b.close(); })();

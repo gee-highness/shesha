@@ -137,8 +137,16 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
         <canvas #minimapCanvas width="224" height="224" class="w-full aspect-square rounded-xl"></canvas>
       </div>
 
+      <!-- On foot: health + stamina instead of the gauges -->
+      @if (foot(); as f) {
+        <div class="absolute pointer-events-none bottom-6 right-20 max-sm:right-16 w-[200px] hud-card p-3 space-y-2">
+          <div class="text-[10px] font-bold tracking-[0.3em] text-zinc-300">ON FOOT · E TO ENTER</div>
+          <div class="h-2 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-emerald-400" [style.width.%]="f.health"></div></div>
+          <div class="h-1.5 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-sky-400" [style.width.%]="f.stamina"></div></div>
+        </div>
+      }
       <!-- Bottom-right: gauge cluster -->
-      <div class="absolute pointer-events-none" [ngClass]="compact() ? 'top-[72px] right-3' : 'bottom-5 right-20 max-sm:right-16'">
+      <div class="absolute pointer-events-none" [class.hidden]="foot()" [ngClass]="compact() ? 'top-[72px] right-3' : 'bottom-5 right-20 max-sm:right-16'">
         <div class="relative" [ngClass]="compact() ? 'w-[128px] h-[128px]' : 'w-[250px] h-[250px] max-sm:w-[190px] max-sm:h-[190px]'">
           <canvas #gaugeCanvas width="320" height="320" class="absolute inset-0 w-full h-full"></canvas>
           <div class="absolute inset-0 flex flex-col items-center justify-center">
@@ -246,6 +254,8 @@ export class HudComponent {
   public drive = inject(DriveStateService);
   compact = input<boolean>(false);
 
+  /** Set by the app while the player is on foot (percentages), null while driving. */
+  readonly foot = signal<{ health: number; stamina: number } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;
 
   // Outputs for opening modals / cycling modes

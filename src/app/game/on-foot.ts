@@ -15,7 +15,7 @@ const R = 0.32, WALK = 1.6, RUN = 5.2, TURN = 3.2, GRAV = 22, JUMP_V = 5.2, STEP
 export class OnFoot {
   active = false;
   readonly pos = new THREE.Vector3(); readonly quat = new THREE.Quaternion();
-  hijacks = 0; yaw = 0; vy = 0; speed = 0; grounded = true; private phase = 0; private vx = 0; private vz = 0;
+  hijacks = 0; health = 100; stamina = 100; downT = 0; private peakY = 0; yaw = 0; vy = 0; speed = 0; grounded = true; private phase = 0; private vx = 0; private vz = 0;
   private avatar: PedAvatars; private stand: THREE.Mesh; private yAxis = new THREE.Vector3(0, 1, 0);
 
   constructor(private scene: THREE.Scene, private world: WorldBuilder) {
@@ -27,10 +27,10 @@ export class OnFoot {
 
   /** Step out at (x, z) facing `yaw`. */
   enter(x: number, y: number, z: number, yaw: number): void {
-    this.active = true; this.yaw = yaw; this.vy = 0; this.vx = this.vz = 0; this.speed = 0;
+    this.active = true; this.wasted = false; this.downT = 0; this.yaw = yaw; this.vy = 0; this.vx = this.vz = 0; this.speed = 0;
     this.pos.set(x, this.world.groundHeightAt(x, z, y + 1), z);
     this.world.collision.pushCircle(this.pos, R, this.pos.y);
-    this.quat.setFromAxisAngle(this.yAxis, yaw);
+    this.quat.setFromAxisAngle(this.yAxis, yaw); this.peakY = this.pos.y;
   }
 
   leave(): void { this.active = false; this.stand.visible = false; this.avatar.place([]); }
@@ -38,8 +38,12 @@ export class OnFoot {
   /** Fixed-step movement. `cars` = every car box (the player's parked car included). */
   step(dt: number, inp: FootInput, cars: CarBody[]): void {
     if (!this.active) return;
+    if (this.downT > 0) { this.downT -= dt; inp = { fwd: 0, turn: 0, strafe: 0, sprint: false, jump: false }; }   // knocked flat: get up first
+    const sprint = inp.sprint && this.stamina > 2 && inp.fwd > 0.1;
+    this.stamina = Math.max(0, Math.min(100, this.stamina + (sprint ? -9 : 14) * dt));   // ~11 s of sprinting, refills in ~7 s
+    if (this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);           // GTA-style regen to half
     this.yaw -= inp.turn * TURN * dt;
-    const want = (inp.sprint ? RUN : WALK) * Math.max(-0.6, Math.min(1, inp.fwd)), side = WALK * inp.strafe;
+    const want = (sprint ? RUN : WALK) * Math.max(-0.6, Math.min(1, inp.fwd)), side = WALK * inp.strafe;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const tx = fx * want - fz * side, tz = fz * want + fx * side;
     const k = 1 - Math.exp(-(this.grounded ? 12 : 1.5) * dt);   // grippy on the ground, little air control
@@ -51,13 +55,24 @@ export class OnFoot {
     if (g > oy + STEP_UP && this.grounded) { this.pos.x = ox; this.pos.z = oz; g = this.world.groundHeightAt(ox, oz, oy + STEP_UP); }   // a wall-high step: blocked
     if (inp.jump && this.grounded) { this.vy = JUMP_V; this.grounded = false; }
     this.vy -= GRAV * dt; this.pos.y += this.vy * dt;
-    if (this.pos.y <= g) { this.pos.y = g; this.vy = 0; this.grounded = true; } else if (this.pos.y > g + 0.08) this.grounded = false;
+    if (!this.grounded) this.peakY = Math.max(this.peakY, this.pos.y);
+    if (this.pos.y <= g) {
+      if (!this.grounded) { const drop = this.peakY - g; if (drop > 3.5) { this.hurt((drop - 3.5) * 14); this.downT = Math.min(3, 0.6 + drop * 0.15); } }   // fall damage past ~3.5 m
+      this.pos.y = g; this.vy = 0; this.grounded = true; this.peakY = g;
+    } else if (this.pos.y > g + 0.08) { if (this.grounded) this.peakY = this.pos.y; this.grounded = false; }
     this.world.collision.pushCircle(this.pos, R, this.pos.y);
-    for (const c of cars) OnFoot.pushBox(this.pos, R, c);
+    for (const c of cars) if (OnFoot.pushBox(this.pos, R, c)) {
+      const sp = Math.hypot(c.vx, c.vz);
+      if (sp > 3 && this.downT <= 0) { this.hurt(sp * 4.5); this.downT = 2.5; this.vx = c.vx * 0.8; this.vz = c.vz * 0.8; this.vy = Math.min(6, sp * 0.3); this.grounded = false; }   // run over: thrown along the car's path
+    }
     this.speed = Math.hypot(this.pos.x - ox, this.pos.z - oz) / Math.max(1e-4, dt);
     this.phase += this.speed * dt * (this.speed > 3 ? 2.3 : 3.6);
     this.quat.setFromAxisAngle(this.yAxis, this.yaw);
   }
+
+  /** Take damage; at 0 the player "wastes" and respawns (handled by the app via `wasted`). */
+  hurt(n: number): void { this.health = Math.max(0, this.health - n); if (!this.health) this.wasted = true; }
+  wasted = false;
 
   /** Circle out of an oriented car box. */
   static pushBox(p: { x: number; z: number }, r: number, c: CarBody): boolean {
@@ -78,8 +93,9 @@ export class OnFoot {
   draw(): void {
     if (!this.active) return;
     const amount = Math.min(1, this.speed / 1.4);
+    if (this.downT > 0) { this.avatar.place([]); this.stand.visible = true; this.stand.position.set(this.pos.x, this.pos.y + 0.3, this.pos.z); this.stand.rotation.set(Math.PI / 2, this.yaw, 0, 'YXZ'); return; }   // flat on the ground
     const shown = this.avatar.place([{ id: 0, x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, phase: this.phase, amount }]);
     this.stand.visible = !shown.has(0);
-    if (this.stand.visible) { this.stand.position.set(this.pos.x, this.pos.y + 0.86, this.pos.z); this.stand.rotation.set(this.grounded ? 0 : 0.2, this.yaw, 0); }
+    if (this.stand.visible) { this.stand.position.set(this.pos.x, this.pos.y + 0.86, this.pos.z); this.stand.rotation.set(this.grounded ? 0 : 0.2, this.yaw, 0, 'YXZ'); }
   }
 }
