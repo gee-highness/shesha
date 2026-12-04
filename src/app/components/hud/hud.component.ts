@@ -152,6 +152,7 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
           @for (i of [1, 2, 3, 4, 5]; track i) { <span [class]="i <= w.stars ? 'text-amber-300 drop-shadow-[0_0_6px_rgba(255,200,0,.8)]' : 'text-zinc-600/70'">★</span> }
         </div>
       }
+      @if (flight(); as f) { <div class="absolute pointer-events-none bottom-6 left-1/2 -translate-x-1/2 hud-card p-3 flex gap-6 font-mono text-sm text-amber-100"><div>SPD <b>{{ f.spd }}</b> km/h</div><div>ALT <b>{{ f.alt }}</b> m</div><div>THR <b>{{ f.thr }}</b>%</div></div> }
       @if (cutscene(); as c) {
         <div class="absolute inset-x-0 top-0 h-[11vh] bg-black pointer-events-none"></div><div class="absolute inset-x-0 bottom-0 h-[16vh] bg-black pointer-events-none flex flex-col items-center justify-center px-6 text-center">
           <div class="text-amber-300 text-xs font-bold tracking-[0.3em] uppercase">{{ c.giver }}</div><div class="text-white text-base max-w-3xl">{{ c.text }}</div></div>
@@ -296,6 +297,7 @@ export class HudComponent {
   /** Car condition 0..100. */
   readonly carHealth = signal(100);
   readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
+  readonly flight = signal<{ spd: number; alt: number; thr: number } | null>(null);
   readonly cutscene = signal<{ giver: string; text: string } | null>(null);
   readonly lock = signal<{ x: number; y: number } | null>(null);
   readonly wheel = signal<{ items: { name: string; own: boolean; ammo: string }[]; sel: number } | null>(null);

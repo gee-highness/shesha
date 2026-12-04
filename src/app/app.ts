@@ -35,6 +35,7 @@ import { SceneManager } from './game/graphics/scene-manager';
 import { OnFoot } from './game/on-foot';
 import { Missions } from './game/missions';
 import { Arsenal, WEAPONS } from './game/weapons';
+import { Plane } from './game/plane';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -205,7 +206,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        chooseCar: (id: string) => { const d = CAR_CATALOG.find((c) => c.id === id); if (d) this.onChooseCar(d); return !!d; }, foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        plane: () => this.plane, chooseCar: (id: string) => { const d = CAR_CATALOG.find((c) => c.id === id); if (d) this.onChooseCar(d); return !!d; }, foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -550,6 +551,7 @@ export class App implements AfterViewInit, OnDestroy {
     // Apply active tuning parameters
     this.vehicle.tuning = this.tuningService.tuning();
 
+    if (this.plane?.active) { this.flightStep(dt, pad); return; }
     // Query Ground Height & Normals from WorldBuilder
     const pp = this.vehicle.position, prev = { x: pp.x, y: pp.y, z: pp.z };
     this.vehicle.updatePhysics(dt, (x, z, y) => {
@@ -640,6 +642,7 @@ export class App implements AfterViewInit, OnDestroy {
 
     if (event.code === 'KeyY') { try { localStorage.setItem('shesha.style', localStorage.getItem('shesha.style') === '1' ? '0' : '1'); } catch { /* ignore */ } location.reload(); return; }
     if (event.code === 'KeyF') { this.hudComponent?.showFps.update((v) => !v); return; }
+    if (event.code === 'Digit0') { this.toggleFlight(); return; }
     if (event.code === 'Tab' && this.foot?.active && this.arsenal) { event.preventDefault(); if (!this.hudComponent.wheel()) this.openWheel(); return; }
     if (event.code === 'KeyQ') { this.settings.cycleQuality(); return; }
     if (event.code === 'KeyG') { this.envService.cycleWeather(); return; }
@@ -773,6 +776,30 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   /** Fire the pistol along the camera's view (on foot; ~3 rounds a second). */
+  public plane: Plane | null = null;
+  /** Digit0: take off from the airport in a light aircraft (within 250 m of it, parked); again on the ground to land and get your car back. */
+  private toggleFlight(): void {
+    const wb = this.sceneManager.worldBuilder; if (!wb.ready || this.foot?.active) return;
+    this.plane ??= new Plane(this.sceneManager.scene);
+    const pl = this.plane, v = this.vehicle;
+    if (pl.active) {
+      if (!pl.onGround || pl.speed > 8) { this.raceSvc.flash('Land first.', 1500); return; }
+      pl.stop(); v.position.set(pl.pos.x, wb.groundHeightAt(pl.pos.x, pl.pos.z) + 1, pl.pos.z); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pl.yaw); v.velocity.set(0, 0, 0); v.angularVelocity.set(0, 0, 0);
+      this.sceneManager.vehicleMeshGroup.visible = true; this.hudComponent?.flight.set(null); this.raceSvc.flash('Landed.', 1500); return;
+    }
+    const a = wb.meta.snaps?.['airport']; if (!a || Math.hypot(v.position.x - a[0], v.position.z - a[1]) > 250 || v.velocity.length() > 5) { this.raceSvc.flash('Aircraft: park within 250 m of the airport.', 2500); return; }
+    const r = wb.nearestRoadSegment(a[0], a[1], 300), x = r?.px ?? a[0], z = r?.pz ?? a[1], yaw = r ? Math.atan2(r.tx, r.tz) : 0;
+    pl.start(x, wb.groundHeightAt(x, z), z, yaw); this.raceSvc.flash('W/S throttle · A/D bank · Space pull up · Shift push down · 0 to land-exit', 5000);
+  }
+  private flightStep(dt: number, pad: { steer: number; throttle: number; brake: number; handbrake: boolean; connected: boolean }): void {
+    const pl = this.plane!, wb = this.sceneManager.worldBuilder, v = this.vehicle;
+    const inp = { throttleUp: (this.keyThrottle ? 1 : 0) - (this.keyBrake ? 1 : 0) + (pad.connected ? pad.throttle - pad.brake : 0), pitch: (this.keyHandbrake ? 1 : 0) - (this.keySprint ? 1 : 0) + (pad.connected && pad.handbrake ? 1 : 0), roll: (this.keySteerRight ? 1 : 0) - (this.keySteerLeft ? 1 : 0) + (pad.connected ? pad.steer : 0) };
+    if (pl.crashed > 0) { pl.crashed -= dt; if (pl.crashed <= 0) { const a = wb.meta.snaps?.['airport'] ?? [0, 0]; pl.start(a[0], wb.groundHeightAt(a[0], a[1]), a[1], pl.yaw); this.raceSvc.flash('Crashed — new aircraft at the airport.', 2500); } return; }
+    if (pl.step(dt, inp, (x, z) => wb.groundHeightAt(x, z)) === 'crash') { this.raceSvc.flash('CRASH', 2000); this.sceneManager.cameraRig.shake = 0.6; this.audioService.playCollision(1); this.progress.count('plane-crashes'); }
+    v.position.copy(pl.pos); pl.orient(v.quaternion); v.velocity.set(Math.sin(pl.yaw) * pl.speed, pl.vy, Math.cos(pl.yaw) * pl.speed); v.angularVelocity.set(0, 0, 0);
+    this.sceneManager.vehicleMeshGroup.visible = false;
+    this.hudComponent?.flight.set({ spd: Math.round(pl.speed * 3.6), alt: Math.round(pl.pos.y - wb.groundHeightAt(pl.pos.x, pl.pos.z)), thr: Math.round(pl.throttle * 100) });
+  }
   private aiming = false; private lockT: { x: number; z: number } | null = null;
   /** Aim mode (right mouse on foot): lock the nearest person / officer in front of the camera, show a reticle; shots go at them. */
   private aimTick(): void {
