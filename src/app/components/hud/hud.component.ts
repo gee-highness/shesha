@@ -152,6 +152,16 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
           @for (i of [1, 2, 3, 4, 5]; track i) { <span [class]="i <= w.stars ? 'text-amber-300 drop-shadow-[0_0_6px_rgba(255,200,0,.8)]' : 'text-zinc-600/70'">★</span> }
         </div>
       }
+      @if (wheel(); as w) {
+        <div class="absolute inset-0 pointer-events-none flex items-center justify-center bg-black/35">
+          <div class="relative w-[340px] h-[340px]">
+            @for (it of w.items; track it.name; let i = $index) {
+              <div class="absolute w-[84px] -ml-[42px] -mt-[18px] text-center text-xs font-bold rounded-lg px-1 py-2 border" [class.opacity-35]="!it.own" [class.bg-amber-400]="i === w.sel" [class.text-black]="i === w.sel" [class.bg-zinc-900]="i !== w.sel" [class.text-white]="i !== w.sel" [class.border-white]="i === w.sel" [class.border-zinc-600]="i !== w.sel"
+                [style.left.px]="170 + 135 * sin(i, w.items.length)" [style.top.px]="170 - 135 * cos(i, w.items.length)">{{ it.name }}<div class="font-mono text-[10px] font-normal">{{ it.ammo }}</div></div>
+            }
+          </div>
+        </div>
+      }
       <!-- On foot: health + stamina instead of the gauges -->
       @if (foot(); as f) {
         <div class="absolute pointer-events-none bottom-6 right-20 max-sm:right-16 w-[200px] hud-card p-3 space-y-2">
@@ -281,6 +291,9 @@ export class HudComponent {
   /** Car condition 0..100. */
   readonly carHealth = signal(100);
   readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
+  readonly wheel = signal<{ items: { name: string; own: boolean; ammo: string }[]; sel: number } | null>(null);
+  sin(i: number, n: number): number { return Math.sin((i / n) * Math.PI * 2); }
+  cos(i: number, n: number): number { return Math.cos((i / n) * Math.PI * 2); }
   readonly foot = signal<{ health: number; stamina: number; weapon?: string } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;
 

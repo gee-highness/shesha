@@ -34,7 +34,7 @@ import { WorldPipelineService } from './services/world-pipeline.service';
 import { SceneManager } from './game/graphics/scene-manager';
 import { OnFoot } from './game/on-foot';
 import { Missions } from './game/missions';
-import { Arsenal } from './game/weapons';
+import { Arsenal, WEAPONS } from './game/weapons';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -640,6 +640,7 @@ export class App implements AfterViewInit, OnDestroy {
 
     if (event.code === 'KeyY') { try { localStorage.setItem('shesha.style', localStorage.getItem('shesha.style') === '1' ? '0' : '1'); } catch { /* ignore */ } location.reload(); return; }
     if (event.code === 'KeyF') { this.hudComponent?.showFps.update((v) => !v); return; }
+    if (event.code === 'Tab' && this.foot?.active && this.arsenal) { event.preventDefault(); if (!this.hudComponent.wheel()) this.openWheel(); return; }
     if (event.code === 'KeyQ') { this.settings.cycleQuality(); return; }
     if (event.code === 'KeyG') { this.envService.cycleWeather(); return; }
     if (event.code === 'KeyH') { this.hapticsService.setEnabled(!this.hapticsService.enabled()); return; }
@@ -705,6 +706,7 @@ export class App implements AfterViewInit, OnDestroy {
   @HostListener('window:keyup', ['$event'])
   onKeyUp(event: KeyboardEvent): void {
     if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return;
+    if (event.code === 'Tab') { const w = this.hudComponent?.wheel(); if (w) { this.arsenal?.select(w.sel); this.hudComponent.wheel.set(null); } return; }
     if (event.code === 'KeyB') { this.keyHorn = false; this.drive.setHorn(false); }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') this.keySprint = false;
     if (event.code === 'KeyZ') this.fireHeld = false;
@@ -735,7 +737,7 @@ export class App implements AfterViewInit, OnDestroy {
   @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) this.mouseLook = false; if (e.button === 0) this.fireHeld = false; }
   @HostListener('window:wheel', ['$event']) onWheel(e: WheelEvent): void { if (this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') this.arsenal.cycle(e.deltaY > 0 ? 1 : -1); }
   @HostListener('window:contextmenu', ['$event']) onCtx(e: Event): void { if (this.started()) e.preventDefault(); }
-  @HostListener('window:mousemove', ['$event']) onMouseMove(e: MouseEvent): void { if (this.mouseLook) { this.mlx += e.movementX * 0.012; this.mly += e.movementY * 0.012; } }
+  @HostListener('window:mousemove', ['$event']) onMouseMove(e: MouseEvent): void { this.wheelAim(e); if (this.mouseLook) { this.mlx += e.movementX * 0.012; this.mly += e.movementY * 0.012; } }
 
   /** Car boxes the player on foot bumps into: traffic plus the player's own parked car. */
   private footCars(): import('./game/physics/collision').CarBody[] {
@@ -835,6 +837,16 @@ export class App implements AfterViewInit, OnDestroy {
     if (g.hour !== null) this.envService.setTimeOfDay(g.hour);
   }
   public loadSlot(i: number): void { const g = this.progress.load(i); if (!g) return; this.missions?.fail('Loaded a save.'); this.sceneManager.police?.clear(); this.restore(g); this.showPhone.set(false); this.raceSvc.flash(i ? `Loaded slot ${i}` : 'Loaded autosave', 1500); }
+  /** Weapon wheel (hold Tab on foot, aim with the mouse, release to choose). */
+  private openWheel(): void {
+    const ar = this.arsenal; if (!ar) return;
+    this.hudComponent.wheel.set({ items: WEAPONS.map((w) => ({ name: w.name, own: ar.data[w.id].own, ammo: w.melee ? '—' : `${ar.data[w.id].mag}/${ar.data[w.id].res}` })), sel: ar.cur });
+  }
+  private wheelAim(e: MouseEvent): void {
+    const w = this.hudComponent?.wheel(); if (!w) return; const dx = e.clientX - innerWidth / 2, dy = e.clientY - innerHeight / 2; if (Math.hypot(dx, dy) < 30) return;
+    const n = w.items.length, a = (Math.atan2(dx, -dy) + Math.PI * 2) % (Math.PI * 2), sel = Math.round((a / (Math.PI * 2)) * n) % n;
+    if (sel !== w.sel && w.items[sel].own) this.hudComponent.wheel.set({ ...w, sel });
+  }
   /** Hospital (WASTED) / police station (BUSTED) respawn: put the car on the road beside the named place. */
   private respawnAt(place: string): void {
     const wb = this.sceneManager.worldBuilder, p = wb.meta.snaps?.[place]; if (!p) return; const r = wb.nearestRoadSegment(p[0], p[1], 60); if (!r) return;

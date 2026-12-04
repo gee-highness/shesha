@@ -43,7 +43,7 @@ export class HelpComponent {
     { k: 'C', a: 'Camera' }, { k: 'R', a: 'Reset car' }, { k: 'M', a: 'Map' }, { k: 'P', a: 'Photo mode' }, { k: 'T', a: 'Telemetry' }, { k: 'V', a: 'Cars' },
     { k: 'G', a: 'Weather' }, { k: 'Q', a: 'Graphics quality' }, { k: 'H', a: 'Vibration' }, { k: 'N', a: 'Street races (1-7 picks an event; N again abandons)' }, { k: 'F', a: 'FPS' }, { k: 'I / F1 / ?', a: 'This help' },
     { k: 'E', a: 'Get in / out of a car; next to traffic: carjack' }, { k: 'Shift', a: 'Sprint on foot (stamina)' }, { k: 'Space (on foot)', a: 'Jump' },
-    { k: 'Left click / Z', a: 'Fire (on foot)' }, { k: 'Enter', a: 'Start a mission at an amber beacon' }, { k: 'U', a: 'Phone: shop, missions, GPS, bank, saves' }, { k: '\\', a: 'Radio: next station (3 stations, then off)' }, { k: 'C / 1-5 / wheel (on foot)', a: 'Crouch / pick weapon / cycle · R reloads' },
+    { k: 'Left click / Z', a: 'Fire (on foot)' }, { k: 'Enter', a: 'Start a mission at an amber beacon' }, { k: 'U', a: 'Phone: shop, missions, GPS, bank, saves' }, { k: '\\', a: 'Radio: next station (3 stations, then off)' }, { k: 'Hold Tab (on foot)', a: 'Weapon wheel: aim with the mouse, release to choose' }, { k: 'C / 1-5 / wheel (on foot)', a: 'Crouch / pick weapon / cycle · R reloads' },
   ];
   readonly map: Row[] = [
     { k: 'Left stick / drag', a: 'Pan' }, { k: 'R2 / L2 · wheel', a: 'Zoom in / out' }, { k: 'Cross (A) · click', a: 'Set waypoint' }, { k: 'Square (X) · Del', a: 'Clear waypoint' },
