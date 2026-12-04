@@ -59,6 +59,7 @@
 10d. M12 accessibility: text size, high contrast, colour-vision filter, reduce camera motion (Help screen, F1).
 10e. M10: siren doppler (nearest unit closing speed shifts pitch).
 10f. M3: hero landmarks (7 districts, placed beside snaps; visual check from the street still to do).
+10g. M6: pedestrian density follows the clock (rush hour busy, night 20%); slots beyond the count are skipped (debug peds() still lists them as active).
 11. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes

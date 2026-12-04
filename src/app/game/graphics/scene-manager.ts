@@ -81,7 +81,12 @@ export class SceneManager {
   private fwdS = new THREE.Vector3(); private fpHidden = false; private fpT = 0; public race?: Race; private remotes?: RemotePlayers;
   public graphProvider?: () => RoadGraph | undefined;
   private signals?: TrafficSignals;
-  private pedFraction = 1;
+  private pedFraction = 1; private schedK = -1;
+  /** Daily rhythm (M6): the streets are busy at rush hour and midday, thin out in the evening and are nearly empty at night. */
+  public setSchedule(hour: number): void {
+    const f = hour >= 22 || hour < 5 ? 0.2 : hour < 7 ? 0.5 : hour < 10 ? 1 : hour < 16 ? 0.85 : hour < 19 ? 1 : 0.6, k = Math.round(f * 100);
+    if (k === this.schedK) return; this.schedK = k; this.pedestrians?.setCount(this.pedFraction * f);
+  }
   private vehicleParts?: { root: THREE.Group; wheelLocal: THREE.Vector3[] };
 
   // Lighting & Sky
@@ -589,7 +594,7 @@ export class SceneManager {
     this.sunLight.shadow.mapSize.setScalar(q === 'ULTRA' || q === 'HIGH' ? 4096 : 2048); this.sunLight.shadow.map?.dispose(); (this.sunLight.shadow as { map: unknown }).map = null;
     if (this.blob) this.blob.visible = !shadows; else if (!shadows) this.makeBlobShadow();
     this.grassDetail = sw ? [0, 0] : q === 'LOW' ? [0, 0] : q === 'MED' || (q === 'AUTO' && this.isMobile) ? [450, 2] : q === 'ULTRA' ? [1400, 4] : [900, 3]; this.grass?.setDetail(...this.grassDetail);
-    this.pedFraction = q === 'LOW' ? 0.3 : q === 'MED' ? 0.65 : 1; this.pedestrians?.setCount(this.pedFraction);
+    this.pedFraction = q === 'LOW' ? 0.3 : q === 'MED' ? 0.65 : 1; this.schedK = -1;
     LAMP.uLampN.value = q === 'LOW' ? 14 : q === 'MED' || (q === 'AUTO' && this.isMobile) ? 22 : 24;
     this.weather.setDetail(q === 'LOW' ? 0.35 : q === 'MED' ? 0.65 : 1);
     this.tierDetail = q === 'LOW' ? 0.5 : q === 'MED' ? 0.75 : 1; this.worldBuilder.setDetailScale(this.tierDetail * this.autoDetail);
