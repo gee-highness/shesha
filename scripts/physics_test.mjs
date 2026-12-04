@@ -194,4 +194,18 @@ const brakeDist = (v) => { v.velocity.set(0, 0, 27.78); v.throttle = 0; v.brake 
   const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); b.towMassKg = 700; a.throttle = b.throttle = 1; for (let i = 0; i < 5 / DT; i++) { a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
   check('towing slows acceleration', kmh(b) < kmh(a) - 4, `(${kmh(b).toFixed(0)} vs ${kmh(a).toFixed(0)} km/h after 5 s)`);
 }
+{ // fuzz: random inputs, wet/cold/worn tyres, punctures, water patches and wind on every archetype must stay finite and above ground
+  let seed = 12345; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (const id of Object.keys(ARCHETYPES)) {
+    const v = mk(id); settle(v, 1); v.waterAt = (x, z) => (Math.abs(x) > 40 && Math.abs(z) < 60 ? 0.8 : null); let bad2 = false, minY = 9, maxV = 0, input = [0, 0, 0, false];
+    for (let i = 0; i < 90 / DT; i++) {
+      if (i % 40 === 0) { input = [rnd(), rnd() < 0.25 ? rnd() : 0, rnd() * 2 - 1, rnd() < 0.07]; v.wetness = rnd(); v.wind.set((rnd() - 0.5) * 20, 0, (rnd() - 0.5) * 20); if (rnd() < 0.05) v.puncture(Math.floor(rnd() * 4)); if (rnd() < 0.03) v.service(); v.pull = rnd() < 0.2 ? (rnd() - 0.5) * 0.05 : 0; }
+      v.throttle = input[0]; v.brake = input[1]; v.steerInput = input[2]; v.handbrake = input[3]; v.updatePhysics(DT, ground);
+      if ([v.position.x, v.position.y, v.position.z, v.velocity.x, v.velocity.y, v.velocity.z, v.quaternion.x, v.quaternion.w, v.angularVelocity.y].some((q) => !isFinite(q))) { bad2 = true; break; }
+      minY = Math.min(minY, v.position.y); maxV = Math.max(maxV, kmh(v));
+      if (Math.abs(v.position.x) > 300 || Math.abs(v.position.z) > 300) { v.position.set(0, 0.6, 0); v.velocity.set(0, 0, 0); }
+    }
+    check(`fuzz ${id}: finite, above ground, sane speed`, !bad2 && minY > -2 && maxV < 400, `(min y ${minY.toFixed(2)}, top ${maxV.toFixed(0)} km/h)`);
+  }
+}
 console.log(fails2 ? `\nPHYSICS v2: ${fails2} FAILED` : '\nPHYSICS v2: all checks passed');
