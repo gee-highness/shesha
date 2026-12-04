@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { WorldBuilder } from './world-builder';
 
-type Kind = 'bin' | 'bollard' | 'bench' | 'stall' | 'shelter' | 'crates' | 'post';
+type Kind = 'bin' | 'bollard' | 'bench' | 'stall' | 'shelter' | 'crates' | 'post' | 'rock';
 const CAP = 520;
 
 function merge(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
@@ -12,7 +12,7 @@ function merge(parts: [THREE.BufferGeometry, number][]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); out.setIndex(idx); return out;
 }
 const B = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-const GEO: Record<Kind, () => THREE.BufferGeometry> = {
+const GEO: Record<Exclude<Kind, "rock">, () => THREE.BufferGeometry> & Partial<Record<"rock", () => THREE.BufferGeometry>> = {
   bin: () => merge([[new THREE.CylinderGeometry(0.27, 0.23, 0.9, 10).translate(0, 0.45, 0), 0x3f6f4a], [new THREE.CylinderGeometry(0.29, 0.29, 0.06, 10).translate(0, 0.93, 0), 0x2a4a33]]),
   bollard: () => merge([[new THREE.CylinderGeometry(0.09, 0.09, 0.85, 8).translate(0, 0.42, 0), 0xe8c020], [new THREE.CylinderGeometry(0.092, 0.092, 0.14, 8).translate(0, 0.62, 0), 0x181818]]),
   bench: () => merge([[B(1.7, 0.07, 0.45, 0, 0.45, 0), 0x8a5a2c], [B(1.7, 0.4, 0.06, 0, 0.72, -0.22), 0x8a5a2c], [B(0.08, 0.45, 0.4, -0.75, 0.22, 0), 0x333333], [B(0.08, 0.45, 0.4, 0.75, 0.22, 0), 0x333333]]),
@@ -22,6 +22,7 @@ const GEO: Record<Kind, () => THREE.BufferGeometry> = {
   crates: () => merge([[B(0.6, 0.4, 0.4, 0, 0.2, 0), 0xb8863a], [B(0.6, 0.4, 0.4, 0.05, 0.6, 0), 0xa87830], [B(0.5, 0.35, 0.4, 0.7, 0.18, 0.05), 0xc8963e]]),
   post: () => merge([[new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6).translate(0, 1.1, 0), 0x666666], [B(0.5, 0.5, 0.04, 0, 2.0, 0), 0x2a62b0]]),
 };
+GEO.rock = () => { const g = new THREE.IcosahedronGeometry(0.6, 1), p = g.attributes['position']; for (let i = 0; i < p.count; i++) { const k = 0.78 + 0.4 * hash(Math.round(p.getX(i) * 40), Math.round(p.getY(i) * 40 + p.getZ(i) * 17)); p.setXYZ(i, p.getX(i) * k * 1.2, p.getY(i) * k * 0.7, p.getZ(i) * k); } g.computeVertexNormals(); return merge([[g.translate(0, 0.25, 0), 0x8a8478]]); };
 const KINDS = Object.keys(GEO) as Kind[];
 const hash = (a: number, b: number) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 
@@ -35,7 +36,7 @@ export class Clutter {
   private placed = 0; private street = 0;
   constructor(scene: THREE.Scene, private world: WorldBuilder) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.1 });
-    for (const k of KINDS) { const im = new THREE.InstancedMesh(GEO[k](), mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; scene.add(im); this.meshes.set(k, im); }
+    for (const k of KINDS) { const im = new THREE.InstancedMesh(GEO[k]!(), mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; scene.add(im); this.meshes.set(k, im); }
   }
 
   update(px: number, pz: number): void {
@@ -51,6 +52,13 @@ export class Clutter {
         if (Math.hypot(x0 - px, z0 - pz) < R) this.street += L;
         for (let d = 4 - carry; d < L; d += 6) {
           const x = x0 + tx * d, z = z0 + tz * d; if (Math.hypot(x - px, z - pz) > R) continue;
+          const rr = hash(x * 0.7, z * 1.9);
+          if (rr < 0.3 && L > 8) { const sd = rr < 0.15 ? 1 : -1, ro = w.w / 2 + 3 + hash(z, x) * 11, rx = x - tz * ro * sd, rz = z + tx * ro * sd;
+            const rn = counts.get('rock')!;
+            if (rn < CAP && this.world.classifySurfaceAt(rx, rz) !== 8 && !this.world.onPavement(rx, rz) && !this.world.roadAt(rx, rz)) {
+              this.e.set((hash(rx, rz) - 0.5) * 0.4, hash(rz, rx) * 6.28, (hash(rx + 1, rz) - 0.5) * 0.4); this.q.setFromEuler(this.e);
+              this.v.set(rx, this.world.groundHeightAt(rx, rz, undefined) - 0.1, rz); this.s.setScalar(0.5 + hash(rx * 2, rz * 2) * 1.3); this.m.compose(this.v, this.q, this.s);
+              this.meshes.get('rock')!.setMatrixAt(rn, this.m); counts.set('rock', rn + 1); } }
           const side = hash(x, z) < 0.5 ? 1 : -1, off = w.w / 2 + (w.c <= 2 ? 1.5 : 1.15), sx = x - tz * off * side, sz = z + tx * off * side;
           if (!this.world.onPavement(sx, sz) || this.world.roadAt(sx, sz)) continue;
           const urban = this.world.classifySurfaceAt(sx, sz) === 8, r = hash(sx * 1.7, sz * 1.3);
