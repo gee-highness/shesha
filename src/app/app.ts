@@ -31,6 +31,7 @@ import { WorldPipelineService } from './services/world-pipeline.service';
 
 // Graphics & Physics
 import { SceneManager } from './game/graphics/scene-manager';
+import { OnFoot } from './game/on-foot';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -150,6 +151,9 @@ export class App implements AfterViewInit, OnDestroy {
   private keyThrottle = false;
   private keyBrake = false;
   private keyHandbrake = false;
+  private keySprint = false;
+  /** The player on foot (M4). Null until the world is ready; `foot.active` = out of the car. */
+  public foot: OnFoot | null = null; private carDims = { L: 4.5, W: 1.8, H: 1.4 };
 
   // Touch controls state
   private touchSteer = 0;
@@ -193,7 +197,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        foot: () => this.foot, traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -350,7 +354,8 @@ export class App implements AfterViewInit, OnDestroy {
       this.audioService.setHorn(this.drive.horn());
       this.sceneManager.setLights(this.drive.headlights(), this.drive.leftOn, this.drive.rightOn, this.vehicle.brake > 0.15 || this.vehicle.handbrake, this.vehicle.reverse, this.nightFactor);
       this.drive.impact.update((v) => (v > 0.01 ? v * Math.exp(-3.2 * frameDelta) : 0));
-      this.sceneManager.cameraRig.update(
+      if (this.foot?.active) { this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw(); }
+      else this.sceneManager.cameraRig.update(
         frameDelta,
         this.vehicle.position,
         this.vehicle.quaternion,
@@ -484,6 +489,13 @@ export class App implements AfterViewInit, OnDestroy {
         steer = this.steerSm; throttle = this.thrSm; brake = this.brkSm;
       } else { this.steerSm = steer; this.thrSm = throttle; this.brkSm = brake; }
     }
+    if (this.foot?.active) {   // out of the car: it stays parked (brake + handbrake) and keeps settling under physics
+      const fin = padActive ? { fwd: pad.throttle - pad.brake, turn: pad.steer, strafe: 0, sprint: pad.throttle > 0.85, jump: pad.handbrake } : this.showTouchControls() && !pad.connected
+        ? { fwd: this.touchThrottle - this.touchBrake, turn: this.touchSteer, strafe: 0, sprint: this.touchThrottle > 0.85, jump: this.touchHandbrake }
+        : { fwd: (this.keyThrottle ? 1 : 0) - (this.keyBrake ? 1 : 0), turn: (this.keySteerRight ? 1 : 0) - (this.keySteerLeft ? 1 : 0), strafe: 0, sprint: this.keySprint, jump: this.keyHandbrake };
+      this.foot.step(dt, fin, this.footCars());
+      steer = 0; throttle = 0; brake = 1; handbrake = true; this.vehicle.reverse = false; this.steerSm = this.thrSm = this.brkSm = 0;
+    }
     if (this.sceneManager.race?.holding) { throttle = 0; brake = 0; handbrake = true; this.vehicle.reverse = false; this.thrSm = 0; }
     this.vehicle.steerInput = steer;
     this.vehicle.throttle = throttle;
@@ -561,7 +573,7 @@ export class App implements AfterViewInit, OnDestroy {
   onFocusLost(): void {
     this.hapticsService.stopAll();
     // keys released while the window was unfocused never send keyup: forget them so the car does not drive itself
-    this.keySteerLeft = this.keySteerRight = this.keyThrottle = this.keyBrake = this.keyHandbrake = false; this.keyHorn = false; this.drive.setHorn(false);
+    this.keySteerLeft = this.keySteerRight = this.keyThrottle = this.keyBrake = this.keyHandbrake = this.keySprint = false; this.keyHorn = false; this.drive.setHorn(false);
   }
 
   @HostListener('window:resize')
@@ -595,6 +607,8 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyV') { this.showCars.update((v) => !v); return; }
     if (event.code === 'F2') { event.preventDefault(); this.showPadSetup.update((v) => !v); this.gamepadService.cancelLearn(); return; }
     if (event.code === 'KeyJ') { this.mp.menu.update((v) => !v); return; }
+    if (event.code === 'KeyE') { this.toggleFoot(); return; }
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { this.keySprint = true; return; }
     switch (event.code) {
       case 'ArrowLeft':
       case 'KeyA':
@@ -640,6 +654,7 @@ export class App implements AfterViewInit, OnDestroy {
   onKeyUp(event: KeyboardEvent): void {
     if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return;
     if (event.code === 'KeyB') { this.keyHorn = false; this.drive.setHorn(false); }
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') this.keySprint = false;
     switch (event.code) {
       case 'ArrowLeft':
       case 'KeyA':
@@ -667,6 +682,38 @@ export class App implements AfterViewInit, OnDestroy {
   @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) this.mouseLook = false; }
   @HostListener('window:contextmenu', ['$event']) onCtx(e: Event): void { if (this.started()) e.preventDefault(); }
   @HostListener('window:mousemove', ['$event']) onMouseMove(e: MouseEvent): void { if (this.mouseLook) { this.mlx += e.movementX * 0.012; this.mly += e.movementY * 0.012; } }
+
+  /** Car boxes the player on foot bumps into: traffic plus the player's own parked car. */
+  private footCars(): import('./game/physics/collision').CarBody[] {
+    const v = this.vehicle, c = v.config, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion);
+    return [{ id: -1, x: v.position.x, z: v.position.z, yaw: Math.atan2(f.x, f.z), hl: (c.bodyLengthM ?? c.wheelBaseM + 1.9) / 2, hw: (c.bodyWidthM ?? c.trackWidthM + 0.28) / 2, vx: 0, vz: 0, w: 0, mass: c.massKg }, ...this.sceneManager.carBodies()];
+  }
+
+  /** E / Triangle: get out (slow enough), or get back in / carjack the nearest car within reach. */
+  public toggleFoot(): void {
+    const wb = this.sceneManager.worldBuilder; if (!wb.ready || this.isPhotoMode()) return;
+    this.foot ??= new OnFoot(this.sceneManager.scene, wb);
+    const v = this.vehicle, rig = this.sceneManager.cameraRig, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(f.x, f.z);
+    const W = (v.config.bodyWidthM ?? v.config.trackWidthM + 0.28);
+    if (!this.foot.active) {
+      if (v.velocity.length() > 2.5) { this.raceSvc.flash('Slow down to get out.', 1500); return; }
+      this.carDims = { ...rig.body };
+      // right-hand drive: step out of the driver's door on the right, facing the way the car points
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw), side = W / 2 + 0.55;
+      this.foot.enter(v.position.x - rx * side, v.position.y, v.position.z - rz * side, yaw);
+      this.foot.step(1 / 60, { fwd: 0, turn: 0, strafe: 0, sprint: false, jump: false }, this.footCars());
+      rig.body = { L: 0.6, W: 0.5, H: 1.75 }; if (rig.mode !== 'CHASE_NEAR' && rig.mode !== 'CHASE_FAR') rig.mode = 'CHASE_NEAR';
+      this.sceneManager.focus = this.foot.pos; return;
+    }
+    const p = this.foot.pos, dOwn = Math.hypot(p.x - v.position.x, p.z - v.position.z) - W / 2;
+    if (dOwn > 3) {   // not by our car: carjack a traffic car within reach (the driver flees; the car is ours)
+      const t = this.sceneManager.takeTrafficCar(p.x, p.z, 3);
+      if (!t) { this.raceSvc.flash('No car within reach.', 1200); return; }
+      v.position.set(t.x, wb.groundHeightAt(t.x, t.z, t.y + 1) + 0.6, t.z); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
+      v.velocity.set(0, 0, 0); v.angularVelocity.set(0, 0, 0); this.foot.hijacks++;
+    }
+    this.foot.leave(); rig.body = this.carDims; this.sceneManager.focus = null;
+  }
 
   public resetCarUpright(): void {
     if (!this.vehicle) return;

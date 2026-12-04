@@ -201,6 +201,30 @@ export class CollisionWorld {
     return false;
   }
 
+  /** Push a standing person (circle `r` at feet height `y`) out of walls, trees and poles. Returns true if anything was touched. */
+  pushCircle(pos: { x: number; z: number }, r: number, y: number): boolean {
+    const c = { nx: 0, nz: 0, pen: 0 }; let hit = false;
+    for (let pass = 0; pass < 3; pass++) {
+      const gx = Math.floor(pos.x / this.CELL), gz = Math.floor(pos.z / this.CELL);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const key = this.key(gx + a, gz + b);
+        const pl = this.polyGrid.get(key);
+        if (pl) for (const i of pl) {
+          if (y > this.polyY[i * 2 + 1] + (this.polyRoof[i] ? -0.3 : 0.4) || y < this.polyY[i * 2] - 1.6) continue;
+          const bb = i * 4; if (pos.x < this.polyBox[bb] - r || pos.x > this.polyBox[bb + 2] + r || pos.z < this.polyBox[bb + 1] - r || pos.z > this.polyBox[bb + 3] + r) continue;
+          if (this.polyContact(i, pos.x, pos.z, r, c)) { pos.x += c.nx * c.pen; pos.z += c.nz * c.pen; hit = true; }
+        }
+        const cl = this.circleGrid.get(key);
+        if (cl) for (const i of cl) {
+          if (y > this.circleY[i * 2 + 1] + 0.4 || y < this.circleY[i * 2] - 1.6) continue;
+          const ox = this.circles[i * 3], oz = this.circles[i * 3 + 1], need = r + this.circles[i * 3 + 2], dx = pos.x - ox, dz = pos.z - oz, d = Math.hypot(dx, dz);
+          if (d < need) { const inv = 1 / Math.max(d, 1e-5); pos.x = ox + dx * inv * need; pos.z = oz + dz * inv * need; hit = true; }
+        }
+      }
+    }
+    return hit;
+  }
+
   /**
    * Resolve the car against statics and moving colliders. Call once per physics step, after integration.
    * `prev` = where the car was before this step: the move is swept in <=0.3 m slices so a fast car can never skip through a thin wall or pole.

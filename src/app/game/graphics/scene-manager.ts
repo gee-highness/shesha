@@ -64,6 +64,8 @@ export class SceneManager {
   private modelWheelY: number[] = [];
   private modelRadius = 0.33;
   private roadTraffic?: RoadTraffic;
+  /** Carjack the nearest traffic car (see RoadTraffic.take). */
+  public takeTrafficCar(x: number, z: number, maxD: number) { return this.roadTraffic?.take(x, z, maxD) ?? null; }
   private pedestrians?: Pedestrians;
   private fwdS = new THREE.Vector3(); private fpHidden = false; private fpT = 0; public race?: Race; private remotes?: RemotePlayers;
   public graphProvider?: () => RoadGraph | undefined;
@@ -320,23 +322,26 @@ export class SceneManager {
   }
 
   private modelSpins = [0, 0, 0, 0];
+  /** Where the world centres (streaming, traffic, people, weather, shadows): the player on foot, or null = the car. */
+  public focus: THREE.Vector3 | null = null;
   public syncVehicleVisuals(vehicle: RaycastVehicle, dt: number): void {
     if (!this.vehicleMeshGroup || !this.vehicleParts) return;
 
-    this.worldBuilder.update(vehicle.position.x, vehicle.position.z);
+    const fp = this.focus ?? vehicle.position;   // the player on foot, or the car
+    this.worldBuilder.update(fp.x, fp.z);
     { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['exposure'] = () => this.exposureInfo; sh['wet'] = (v: number) => { LAMP.uWet.value = v; this.wetTarget = v; }; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
     this.signals?.update(dt);
     this.updateDynamicEmitters(vehicle);
-    this.roadTraffic?.update(dt, vehicle.position.x, vehicle.position.z);
+    this.roadTraffic?.update(dt, fp.x, fp.z);
     if (this.pedestrians) {   // people collide with the player's car and every other car; the player's car feels the hit
       const fq = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), cfg = vehicle.config;
       const me: CarBody = { id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq.x, fq.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: vehicle.angularVelocity.y, mass: cfg.massKg };
-      const imp = this.pedestrians.update(dt, vehicle.position.x, vehicle.position.z, vehicle.velocity.x, vehicle.velocity.z, [me, ...this.carBodies()]).get(-1);
+      const imp = this.pedestrians.update(dt, fp.x, fp.z, this.focus ? 0 : vehicle.velocity.x, this.focus ? 0 : vehicle.velocity.z, [me, ...this.carBodies()]).get(-1);
       if (imp) { vehicle.velocity.x -= imp.jx / cfg.massKg; vehicle.velocity.z -= imp.jz / cfg.massKg; }
       (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['pedHits'] = () => this.pedestrians?.hits;
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
-    this.weather.update(dt, vehicle.position, this.windKmh);
+    this.weather.update(dt, fp, this.windKmh);
     this.grass?.update(dt, this.cameraRig.camera.position, this.windKmh);
     { // surfaces soak up in ~15 s of rain and dry over ~90 s; puddle ripples follow the rain itself
       const w = LAMP.uWet.value, k = this.wetTarget > w ? dt / 15 : dt / 90; LAMP.uWet.value = w + THREE.MathUtils.clamp(this.wetTarget - w, -k, k);
@@ -365,8 +370,8 @@ export class SceneManager {
     this.vehicleMeshGroup.quaternion.copy(vehicle.quaternion);
 
     // Move the sun shadow camera and sky dome with the car so shadows remain razor sharp anywhere in Eswatini
-    this.sunLight.position.set(vehicle.position.x + 120, vehicle.position.y + 320, vehicle.position.z + 220);
-    this.sunLight.target.position.copy(vehicle.position);
+    this.sunLight.position.set(fp.x + 120, fp.y + 320, fp.z + 220);
+    this.sunLight.target.position.copy(fp);
     this.sunLight.target.updateMatrixWorld();
 
 

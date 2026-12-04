@@ -118,6 +118,14 @@ export class RoadTraffic {
     for (const a of this.agents) { const hd = a.obj.userData['hd'] as [number, number] | undefined; if (!a.obj.visible || !hd) continue; const d = Math.hypot(a.obj.position.x - px, a.obj.position.z - pz); if (d < 90) o.push({ d, x: a.obj.position.x + hd[0] * 4.5, y: a.obj.position.y + 0.8, z: a.obj.position.z + hd[1] * 4.5 }); }
     return o.sort((p, q) => p.d - q.d).slice(0, k);
   }
+  /** Carjack: the nearest traffic car within `maxD` leaves the simulation (respawns out of sight); returns where it stood. */
+  take(px: number, pz: number, maxD: number): { x: number; y: number; z: number; yaw: number } | null {
+    let best = -1, bd = maxD;
+    this.agents.forEach((a, i) => { if (!a.obj.visible) return; const b = this.body(a, i), d = Math.hypot(b.x - px, b.z - pz) - b.hw; if (d < bd) { bd = d; best = i; } });
+    if (best < 0) return null;
+    const a = this.agents[best], b = this.body(a, best), out = { x: b.x, y: a.obj.position.y, z: b.z, yaw: b.yaw };
+    a.obj.visible = false; this.respawn(a, px, pz); return out;
+  }
   /** A collision shoved this car: lose speed in proportion to the hit. */
   hit(id: number, impact: number): void { const a = this.agents[id]; if (a && !a.crash) a.speed = Math.max(0, a.speed - impact * 0.6); }
 

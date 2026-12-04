@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+import type { WorldBuilder } from './graphics/world-builder';
+import type { CarBody } from './physics/collision';
+import { PedAvatars } from './graphics/ped-avatars';
+
+export interface FootInput { fwd: number; turn: number; strafe: number; sprint: boolean; jump: boolean }
+
+const R = 0.32, WALK = 1.6, RUN = 5.2, TURN = 3.2, GRAV = 22, JUMP_V = 5.2, STEP_UP = 0.55;
+
+/**
+ * The player on foot: a 0.32 m capsule that walks / sprints / jumps over the streamed ground, is pushed out of buildings, trees,
+ * poles and cars, and is drawn as one of the V-Me characters with the pedestrians' walk cycle (a plain capsule until it loads).
+ * Movement is relative to the body (W forward, A/D turn, Q/E-style strafe on pad stick); the chase camera follows `quat`.
+ */
+export class OnFoot {
+  active = false;
+  readonly pos = new THREE.Vector3(); readonly quat = new THREE.Quaternion();
+  hijacks = 0; yaw = 0; vy = 0; speed = 0; grounded = true; private phase = 0; private vx = 0; private vz = 0;
+  private avatar: PedAvatars; private stand: THREE.Mesh; private yAxis = new THREE.Vector3(0, 1, 0);
+
+  constructor(private scene: THREE.Scene, private world: WorldBuilder) {
+    this.avatar = new PedAvatars(scene, 1);
+    void this.avatar.load();
+    this.stand = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 1.2, 4, 10), new THREE.MeshStandardMaterial({ color: 0x3b5f8a, roughness: 0.7 }));
+    this.stand.castShadow = true; this.stand.visible = false; scene.add(this.stand);
+  }
+
+  /** Step out at (x, z) facing `yaw`. */
+  enter(x: number, y: number, z: number, yaw: number): void {
+    this.active = true; this.yaw = yaw; this.vy = 0; this.vx = this.vz = 0; this.speed = 0;
+    this.pos.set(x, this.world.groundHeightAt(x, z, y + 1), z);
+    this.world.collision.pushCircle(this.pos, R, this.pos.y);
+    this.quat.setFromAxisAngle(this.yAxis, yaw);
+  }
+
+  leave(): void { this.active = false; this.stand.visible = false; this.avatar.place([]); }
+
+  /** Fixed-step movement. `cars` = every car box (the player's parked car included). */
+  step(dt: number, inp: FootInput, cars: CarBody[]): void {
+    if (!this.active) return;
+    this.yaw -= inp.turn * TURN * dt;
+    const want = (inp.sprint ? RUN : WALK) * Math.max(-0.6, Math.min(1, inp.fwd)), side = WALK * inp.strafe;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const tx = fx * want - fz * side, tz = fz * want + fx * side;
+    const k = 1 - Math.exp(-(this.grounded ? 12 : 1.5) * dt);   // grippy on the ground, little air control
+    this.vx += (tx - this.vx) * k; this.vz += (tz - this.vz) * k;
+    const ox = this.pos.x, oz = this.pos.z, oy = this.pos.y;
+    this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
+    // ground: walk up kerbs and steps, fall off ledges
+    let g = this.world.groundHeightAt(this.pos.x, this.pos.z, oy + STEP_UP);
+    if (g > oy + STEP_UP && this.grounded) { this.pos.x = ox; this.pos.z = oz; g = this.world.groundHeightAt(ox, oz, oy + STEP_UP); }   // a wall-high step: blocked
+    if (inp.jump && this.grounded) { this.vy = JUMP_V; this.grounded = false; }
+    this.vy -= GRAV * dt; this.pos.y += this.vy * dt;
+    if (this.pos.y <= g) { this.pos.y = g; this.vy = 0; this.grounded = true; } else if (this.pos.y > g + 0.08) this.grounded = false;
+    this.world.collision.pushCircle(this.pos, R, this.pos.y);
+    for (const c of cars) OnFoot.pushBox(this.pos, R, c);
+    this.speed = Math.hypot(this.pos.x - ox, this.pos.z - oz) / Math.max(1e-4, dt);
+    this.phase += this.speed * dt * (this.speed > 3 ? 2.3 : 3.6);
+    this.quat.setFromAxisAngle(this.yAxis, this.yaw);
+  }
+
+  /** Circle out of an oriented car box. */
+  static pushBox(p: { x: number; z: number }, r: number, c: CarBody): boolean {
+    const s = Math.sin(c.yaw), co = Math.cos(c.yaw), dx = p.x - c.x, dz = p.z - c.z;
+    const lx = dx * co - dz * s, lz = dx * s + dz * co;   // local: z along the car
+    const qx = Math.max(-c.hw, Math.min(c.hw, lx)), qz = Math.max(-c.hl, Math.min(c.hl, lz));
+    let nx = lx - qx, nz = lz - qz, d = Math.hypot(nx, nz);
+    if (d >= r) return false;
+    if (d < 1e-5) {   // centre inside: leave by the nearest side
+      const ex = c.hw - Math.abs(lx), ez = c.hl - Math.abs(lz);
+      if (ex < ez) { nx = Math.sign(lx) || 1; nz = 0; d = -ex; } else { nx = 0; nz = Math.sign(lz) || 1; d = -ez; }
+    } else { nx /= d; nz /= d; }
+    const push = r - d, wx = nx * co + nz * s, wz = -nx * s + nz * co;
+    p.x += wx * push; p.z += wz * push; return true;
+  }
+
+  /** Draw the character (call once per frame). */
+  draw(): void {
+    if (!this.active) return;
+    const amount = Math.min(1, this.speed / 1.4);
+    const shown = this.avatar.place([{ id: 0, x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, phase: this.phase, amount }]);
+    this.stand.visible = !shown.has(0);
+    if (this.stand.visible) { this.stand.position.set(this.pos.x, this.pos.y + 0.86, this.pos.z); this.stand.rotation.set(this.grounded ? 0 : 0.2, this.yaw, 0); }
+  }
+}
