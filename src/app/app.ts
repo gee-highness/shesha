@@ -32,6 +32,7 @@ import { WorldPipelineService } from './services/world-pipeline.service';
 // Graphics & Physics
 import { SceneManager } from './game/graphics/scene-manager';
 import { OnFoot } from './game/on-foot';
+import { Missions } from './game/missions';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -155,7 +156,7 @@ export class App implements AfterViewInit, OnDestroy {
   private keyHandbrake = false;
   private keySprint = false;
   /** The player on foot (M4). Null until the world is ready; `foot.active` = out of the car. */
-  public foot: OnFoot | null = null; private carDims = { L: 4.5, W: 1.8, H: 1.4 };
+  public foot: OnFoot | null = null; public missions: Missions | null = null; private acceptMission = false; private carDims = { L: 4.5, W: 1.8, H: 1.4 };
 
   // Touch controls state
   private touchSteer = 0;
@@ -199,7 +200,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        foot: () => this.foot, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        foot: () => this.foot, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -367,14 +368,14 @@ export class App implements AfterViewInit, OnDestroy {
       this.drive.impact.update((v) => (v > 0.01 ? v * Math.exp(-3.2 * frameDelta) : 0));
       if (this.foot?.active) {
         this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw();
-        if (this.foot.wasted) { const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
+        if (this.foot.wasted) { this.missions?.fail('Wasted.'); const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
         const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina);
         if (!hf || hf.health !== fh || hf.stamina !== fs) this.hudComponent?.foot.set({ health: fh, stamina: fs });
       } else if (this.hudComponent?.foot()) this.hudComponent.foot.set(null);
       { const pol = this.sceneManager.police;
         if (pol) {
           if (!pol.onEvent) pol.onEvent = (e, n) => {
-            if (e === 'busted') { const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); if (this.foot?.active) this.toggleFoot(true); }
+            if (e === 'busted') { this.missions?.fail('Busted.'); const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); if (this.foot?.active) this.toggleFoot(true); }
             else if (e === 'escaped') this.raceSvc.flash('You lost the police.', 2000);
             else if (e === 'stars') this.raceSvc.flash(`Wanted: ${'★'.repeat(n)}`, 1200);
           };
@@ -383,6 +384,7 @@ export class App implements AfterViewInit, OnDestroy {
           this.audioService.setSiren(pol.siren(fp.x, fp.z));
         }
       }
+      this.missionTick(frameDelta);
       if (!this.foot?.active)
       this.sceneManager.cameraRig.update(
         frameDelta,
@@ -623,6 +625,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.audioService.unlockAudio();
     if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return;   // typing in the lobby / chat
     if (!this.started()) { if (event.code === 'Enter') this.begin(); return; }
+    if (event.code === 'Enter') { this.acceptMission = true; return; }
 
     if (event.code === 'KeyY') { try { localStorage.setItem('shesha.style', localStorage.getItem('shesha.style') === '1' ? '0' : '1'); } catch { /* ignore */ } location.reload(); return; }
     if (event.code === 'KeyF') { this.hudComponent?.showFps.update((v) => !v); return; }
@@ -760,6 +763,30 @@ export class App implements AfterViewInit, OnDestroy {
     const hit = this.sceneManager.fire(o, d); this.audioService.playShot();
     this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.05);
     if (hit !== 'none') this.hapticsService.triggerImpulse('collision', 0.2, 0.3, 60);
+  }
+
+  /** Missions (M8 v1): beacons, objectives, GPS to the target, rewards; WASTED / BUSTED fail the mission. */
+  private missionTick(dt: number): void {
+    const wb = this.sceneManager.worldBuilder; if (!wb.ready) return;
+    if (!this.missions) {
+      const ms = this.missions = new Missions(this.sceneManager.scene, (x, z) => wb.groundHeightAt(x, z));
+      ms.onEvent = (ev) => {
+        if (ev.e === 'offer') this.raceSvc.flash(ev.text, 4000);
+        else if (ev.e === 'start') this.raceSvc.flash(ev.text, 6000);
+        else if (ev.e === 'pass') { this.progress.pay(ev.m.reward); this.progress.count('missions'); this.raceSvc.flash(ev.text, 4000); this.nav.clear(); this.progress.save(0); }
+        else if (ev.e === 'fail') { this.raceSvc.flash(`Mission failed: ${ev.text}`, 4000); this.nav.clear(); }
+        if (ev.e === 'step' && ms.target) this.nav.set(ms.target[0], ms.target[1]); else if (ev.e === 'step') this.nav.clear();
+      };
+    }
+    const f = this.foot?.active ? this.foot.pos : this.vehicle.position, pol = this.sceneManager.police;
+    const accept = this.acceptMission || (this.pad.padConfirm && this.vehicle.velocity.length() < 1); this.acceptMission = false;
+    this.missions.update(dt, { x: f.x, z: f.z, onFoot: !!this.foot?.active, stars: pol?.stars ?? 0, hijacks: this.foot?.hijacks ?? 0, place: (k) => wb.meta.snaps?.[k] ?? null }, accept);
+    const m = this.missions.active, hud = this.hudComponent;
+    if (hud) {
+      const o = hud.objective(), t = Math.ceil(this.missions.timeLeft);
+      if (!m) { if (o) hud.objective.set(null); }
+      else { const text = m.steps[this.missions.step].text; if (!o || o.text !== text || o.t !== t) hud.objective.set({ title: m.name.toUpperCase(), text, t: m.steps[this.missions.step].t ? t : 0 }); }
+    }
   }
 
   public resetCarUpright(): void {

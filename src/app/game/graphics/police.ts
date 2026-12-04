@@ -72,7 +72,7 @@ export class Police {
     if (this.spawnT <= 0 && this.units.filter((u) => u.active).length < want) { this.spawnT = 4; this.spawn(t); }
     this.drive(dt, t, true);
     // busted
-    const pinned = this.units.some((u) => u.active && u.stun <= 0 && Math.hypot(u.x - t.x, u.z - t.z) < (t.onFoot ? 5 : 7) && u.speed < 3) && Math.hypot(t.vx, t.vz) < (t.onFoot ? 2.5 : 0.6);
+    const pinned = this.units.some((u) => u.active && u.stun <= 0 && Math.hypot(u.x - t.x, u.z - t.z) < (t.onFoot ? 7.5 : 8) && u.speed < 3) && Math.hypot(t.vx, t.vz) < (t.onFoot ? 2.5 : 0.6);
     this.bustT = pinned ? this.bustT + dt : Math.max(0, this.bustT - dt * 2);
     if (this.bustT > (t.onFoot ? 2.5 : 4)) { this.busted++; this.onEvent?.('busted', this.stars); this.clear(); }
   }
@@ -100,7 +100,11 @@ export class Police {
       const d = Math.hypot(gx - u.x, gz - u.z);
       // far away: follow the road graph (re-routed in turn, one unit per frame, every ~2 s); close: drive straight at the target
       u.repath -= dt;
-      if (g && chase && d > 45 && u.repath <= 0 && k === this.repathK) { const r = g.route(u.x, u.z, gx, gz); u.pts = r?.pts ?? []; u.repath = 4;
+      const n = u.pts.length / 2, endMoved = n ? Math.hypot(u.pts[n * 2 - 2] - gx, u.pts[n * 2 - 1] - gz) > 40 : true, spent = !n || u.i >= n - 1;
+      if (g && chase && d > 45 && u.repath <= 0 && k === this.repathK && (endMoved || spent)) {
+        const ax0 = u.x + Math.sin(u.yaw) * 15, az0 = u.z + Math.cos(u.yaw) * 15;   // route on from just ahead: keep going, never U-turn for a re-route
+        const r1 = g.route(ax0, az0, gx, gz), r2 = g.route(u.x, u.z, gx, gz), r = !r1 ? r2 : !r2 ? r1 : r1.length <= r2.length * 1.3 ? r1 : r2;
+        u.pts = r && r.length < d * 2 + 150 ? r.pts : []; u.repath = 3;   // an absurd detour (one-way loops): cut straight across instead
         // join the new route at its nearest point (not its first node, which may be behind): no U-turns on every re-route
         let bi = 0, bd = 1e18; for (let j = 0; j < u.pts.length / 2; j++) { const dd = (u.pts[j * 2] - u.x) ** 2 + (u.pts[j * 2 + 1] - u.z) ** 2; if (dd < bd) { bd = dd; bi = j; } } u.i = bi; }
       let ax = gx, az = gz;

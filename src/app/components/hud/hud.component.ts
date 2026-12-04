@@ -139,6 +139,13 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
         <canvas #minimapCanvas width="224" height="224" class="w-full aspect-square rounded-xl"></canvas>
       </div>
 
+      <!-- Mission objective -->
+      @if (objective(); as o) {
+        <div class="absolute pointer-events-none top-[84px] left-1/2 -translate-x-1/2 hud-card px-4 py-2 text-sm text-center max-w-[70vw]">
+          <div class="text-[10px] font-bold tracking-[0.3em] text-amber-300">{{ o.title }}</div>
+          <div class="font-semibold">{{ o.text }}@if (o.t > 0) { <span class="ml-2 font-mono text-amber-200">{{ o.t }}s</span> }</div>
+        </div>
+      }
       <!-- Wanted level -->
       @if (wanted(); as w) {
         <div class="absolute pointer-events-none top-[84px] right-24 max-sm:right-16 flex gap-1 text-2xl" [class.animate-pulse]="w.search">
@@ -265,6 +272,8 @@ export class HudComponent {
 
   /** Set by the app while the player is on foot (percentages), null while driving. */
   /** Wanted stars (null = clean); `search` = the police have lost sight of you. */
+  /** Current mission objective (null = free roam). */
+  readonly objective = signal<{ title: string; text: string; t: number } | null>(null);
   readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
   readonly foot = signal<{ health: number; stamina: number } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;
