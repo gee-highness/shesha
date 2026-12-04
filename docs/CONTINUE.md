@@ -1,6 +1,6 @@
 # CONTINUE — live status (update every session)
 
-**Plan:** `docs/GTA6_PLAN.md` · **Version:** 0.6.1 (branch pushed; release pending owner: PR → main, run Release with tag v0.6.1)
+**Plan:** `docs/GTA6_PLAN.md` · **Version:** 0.7.0 (M0 + M1; release pending owner: PR → main, run Release with tag v0.7.0)
 
 ## Done
 - v0.6.1: car-within-a-car fix, lamps, hitboxes, cameras, tree handoff, permanent `releases/latest` download links.
