@@ -863,6 +863,7 @@ export class App implements AfterViewInit, OnDestroy {
     const wb = this.sceneManager.worldBuilder, p = wb.meta.snaps?.[place]; if (!p) return; const r = wb.nearestRoadSegment(p[0], p[1], 60); if (!r) return;
     this.vehicle.position.set(r.px, wb.groundHeightAt(r.px, r.pz) + 1, r.pz); this.vehicle.velocity.set(0, 0, 0); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(r.tx, r.tz));
   }
+  public phoneDrive(id: string): void { const d = CAR_CATALOG.find((c) => c.id === id); if (d) { this.onChooseCar(d); this.showPhone.set(false); this.progress.save(0); } }
   public phoneGps(k: string): void {
     const wb = this.sceneManager.worldBuilder, snaps = wb.meta.snaps ?? {};
     const m = k.startsWith('@') ? null : this.missions?.available().find((q) => q.id === k);

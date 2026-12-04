@@ -8,6 +8,7 @@ export interface SaveGame {
   car: string | null; hour: number | null; weather: string | null;
   stats: Record<string, number>;
   weapons?: Record<string, { own: boolean; mag: number; res: number }>;
+  owned?: string[];
 }
 const KEY = 'shesha.save.', SLOTS = 3;
 const fresh = (): SaveGame => ({ v: 1, at: 0, cash: 2500, bank: 0, pos: null, car: null, hour: null, weather: null, stats: {} });
@@ -25,10 +26,12 @@ export class ProgressService {
   weapons: Record<string, { own: boolean; mag: number; res: number }> = {};
   /** Filled by the app just before a save (position, car, clock). */
   snapshot?: () => Pick<SaveGame, 'pos' | 'car' | 'hour' | 'weather'>;
+  /** Cars bought at the dealer (ids from the car catalogue). */
+  owned: string[] = [];
   private t = 0;
 
   constructor() {
-    const s = this.read(0); if (s) { this.cash.set(s.cash); this.bank.set(s.bank); this.stats = { ...s.stats }; this.weapons = s.weapons ?? {}; }
+    const s = this.read(0); if (s) { this.cash.set(s.cash); this.bank.set(s.bank); this.stats = { ...s.stats }; this.weapons = s.weapons ?? {}; this.owned = s.owned ?? []; }
     if (typeof window !== 'undefined') window.addEventListener('pagehide', () => this.save(0));
   }
 
@@ -47,7 +50,7 @@ export class ProgressService {
   tick(dt: number): void { this.t += dt; if (this.t > 30) { this.t = 0; this.save(0); } }
 
   save(slot: number): SaveGame {
-    const g: SaveGame = { ...fresh(), ...(this.snapshot?.() ?? {}), at: Date.now(), cash: this.cash(), bank: this.bank(), stats: { ...this.stats }, weapons: JSON.parse(JSON.stringify(this.weapons)) };
+    const g: SaveGame = { ...fresh(), ...(this.snapshot?.() ?? {}), at: Date.now(), cash: this.cash(), bank: this.bank(), stats: { ...this.stats }, weapons: JSON.parse(JSON.stringify(this.weapons)), owned: [...this.owned] };
     try { localStorage.setItem(KEY + slot, JSON.stringify(g)); } catch { /* storage full or blocked: play on */ }
     return g;
   }
@@ -56,6 +59,6 @@ export class ProgressService {
   }
   slots(): (SaveGame | null)[] { return Array.from({ length: SLOTS }, (_, i) => this.read(i)); }
   /** Load a slot's wallet + stats; returns it so the app can restore position / car / clock. */
-  load(slot: number): SaveGame | null { const g = this.read(slot); if (!g) return null; this.cash.set(g.cash); this.bank.set(g.bank); this.stats = { ...g.stats }; for (const k of Object.keys(this.weapons)) delete this.weapons[k]; Object.assign(this.weapons, g.weapons ?? {}); return g; }
-  wipe(): void { for (let i = 0; i < SLOTS; i++) try { localStorage.removeItem(KEY + i); } catch { /* ignore */ } const f = fresh(); this.cash.set(f.cash); this.bank.set(f.bank); this.stats = {}; }
+  load(slot: number): SaveGame | null { const g = this.read(slot); if (!g) return null; this.cash.set(g.cash); this.bank.set(g.bank); this.stats = { ...g.stats }; for (const k of Object.keys(this.weapons)) delete this.weapons[k]; Object.assign(this.weapons, g.weapons ?? {}); this.owned = g.owned ?? []; return g; }
+  wipe(): void { for (let i = 0; i < SLOTS; i++) try { localStorage.removeItem(KEY + i); } catch { /* ignore */ } const f = fresh(); this.cash.set(f.cash); this.bank.set(f.bank); this.stats = {}; this.owned = []; }
 }

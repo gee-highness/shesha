@@ -2,8 +2,11 @@ import { ChangeDetectionStrategy, Component, inject, input, output, signal } fro
 import { ProgressService, type SaveGame } from '../../services/progress.service';
 import type { MissionDef } from '../../game/missions';
 import { WEAPONS, type Arsenal } from '../../game/weapons';
+import { CAR_CATALOG } from '../../game/cars';
 
-type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves';
+const priceOf = (c: (typeof CAR_CATALOG)[number]): number => Math.max(800, Math.round(((c.spec.engineMaxPowerKw ?? 80) * 70 + (c.spec.massKg ?? 1200) * 1.5) / 50) * 50);
+
+type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves' | 'cars';
 const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fairview'], ['ngwane_park', 'Ngwane Park'], ['moneni', 'Moneni'], ['matsapha', 'Matsapha'], ['kwaluseni', 'Kwaluseni'], ['airport', 'Airport']];
 
 /** The in-game phone (M9 v1): jobs (missions), GPS to places, bank, stats, save / load slots. */
@@ -49,6 +52,17 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
               <div class="rounded-xl bg-zinc-800 p-3 flex items-center gap-2"><div class="flex-1"><div class="font-bold">Mechanic</div><div class="text-[11px] text-zinc-400">Panel beating + engine, E8 per % damage</div></div><button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="repair.emit()">Repair</button></div>
               @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
             }
+            @case ('cars') {
+              <div class="text-[11px] text-zinc-400">Sheshaville Motors · the car is delivered to you at once</div>
+              @for (c of dealer; track c.id) {
+                <div class="rounded-xl bg-zinc-800 p-2 flex items-center gap-2">
+                  <div class="flex-1 min-w-0"><div class="font-bold truncate">{{ c.name }}</div><div class="text-[11px] text-zinc-400">{{ c.cls }} · {{ owns(c.id) ? 'Owned' : 'E' + price(c) }}</div></div>
+                  @if (owns(c.id)) { <button class="text-xs rounded-lg bg-zinc-600 px-3 py-1 font-bold" (click)="drive.emit(c.id)">Drive</button> }
+                  @else { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="buyCar(c.id)">Buy</button> }
+                </div>
+              }
+              @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
+            }
             @case ('gps') {
               @for (p of places; track p[0]) { <button class="w-full text-left rounded-xl bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="gpsTo.emit('@' + p[0])">{{ p[1] }}</button> }
             }
@@ -90,8 +104,18 @@ export class PhoneComponent {
   gpsTo = output<string>();
   load = output<number>();
   repair = output<void>();
+  drive = output<string>();
+  readonly dealer = CAR_CATALOG.filter((c) => c.paintable !== false && c.cls !== 'Kart').slice(0, 40);
+  price = priceOf;
+  owns(id: string): boolean { return this.progress.owned.includes(id) || id === 'race'; }
+  buyCar(id: string): void {
+    const c = CAR_CATALOG.find((x) => x.id === id); if (!c) return; const p = priceOf(c);
+    if (this.progress.cash() + this.progress.bank() < p) { this.msg.set('Not enough money.'); return; }
+    this.progress.pay(-p, 'dealer');
+    this.progress.owned = [...this.progress.owned, id]; this.progress.count('cars-bought'); this.msg.set(`${c.name} bought.`); this.drive.emit(id);
+  }
   readonly app = signal<App>('home');
-  readonly apps: [App, string][] = [['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
+  readonly apps: [App, string][] = [['cars', '🚗'], ['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
   readonly places = PLACES;
   readonly slots = signal<(SaveGame | null)[]>(this.progress.slots());
   refresh(): void { this.slots.set(this.progress.slots()); }
