@@ -45,9 +45,9 @@ export class Sky {
         float star = step(0.9965, h) * smoothstep(0.42, 0.0, length(fract(sp) - 0.5)) * tw;
         texColor += vec3(0.9, 0.93, 1.0) * star * 0.35 * uNight * hz * (1.0 - uGloom);
         float mm = dot(d, normalize(uMoonDir));
-        texColor += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99955, 0.9998, mm) * 1.2 + pow(max(mm, 0.0), 60.0) * 0.03) * uNight * (1.0 - uGloom * 0.85); }
+        texColor += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99955, 0.9998, mm) * 1.2 + pow(max(mm, 0.0), 60.0) * 0.03) * uNight * (1.0 - smoothstep(0.3, 0.6, uGloom)); }
       // overcast: the whole dome turns a flat grey of lower brightness
-      { float l = dot(texColor, vec3(0.2126, 0.7152, 0.0722)); texColor = mix(texColor, vec3(0.92, 0.95, 1.0) * l * 0.8, uGloom); }
+      { float l = dot(texColor, vec3(0.2126, 0.7152, 0.0722)); texColor = mix(texColor, vec3(0.92, 0.95, 1.0) * l * 0.45, uGloom); }
       // below the horizon the environment sees the ground, not more sky: dim, warm bounce (keeps undersides and shade believable)
       texColor = mix(texColor, texColor * vec3(0.2, 0.17, 0.14), smoothstep(0.0, -0.06, direction.y));
       texColor += vec3(0.8, 0.85, 1.0) * uFlash;

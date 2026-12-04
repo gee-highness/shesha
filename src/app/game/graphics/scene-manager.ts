@@ -10,6 +10,7 @@ import { solarDirection, moonDirection, sunlight, dayOfYear } from './sun';
 import { installHeightFog, heightFog } from './height-fog';
 import { PostStack, PostTier } from './post-stack';
 import { ShadowRig } from './shadow-rig';
+import { Grass } from './grass';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -86,7 +87,7 @@ export class SceneManager {
   private baseDaylight = 1; private tmpV = new THREE.Vector3();
   private neo = false; private moon!: THREE.DirectionalLight; private sunDirSky = new THREE.Vector3(0, 1, 0);
   private sky!: Sky; private envScene!: THREE.Scene;
-  private moonDir = new THREE.Vector3(0, 1, 0); private sunCol = new THREE.Color(); private fogBase = new THREE.Color(); private turbidity = 4; private skyNight = 0; private targetExposure = 1; private exposure = 1; private lastRenderT = 0;
+  private moonDir = new THREE.Vector3(0, 1, 0); private sunCol = new THREE.Color(); private fogBase = new THREE.Color(); private turbidity = 4; private skyNight = 0; private targetExposure = 1; private exposure = 1; private lastRenderT = 0; private wetTarget = 0; private fogD0 = 0.0003;
   /** Debug: current and target exposure. */
   public get exposureInfo(): [number, number] { return [this.exposure, this.targetExposure]; }
   /** Sun strength at noon (three units) and the exposure key: together they set the day's brightness. */
@@ -110,7 +111,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); });
+    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); });
   }
 
   private detectSoftwareGl(): void {
@@ -284,7 +285,7 @@ export class SceneManager {
   }
 
   public updateEnvironment(env: WorldEnvironmentState): void {
-    this.windKmh = env.windSpeedKmh; this.weather.set(env.weather);
+    this.windKmh = env.windSpeedKmh; this.weather.set(env.weather); this.wetTarget = env.wetness;
     this.roadTraffic?.setHour(env.timeOfDayHours);
     // real sun for Manzini at this clock time and today's date; its colour/strength after the atmosphere drives every light
     const sd = solarDirection(env.timeOfDayHours, dayOfYear(new Date()), this.sunDirSky); moonDirection(sd, this.moonDir);
@@ -299,7 +300,7 @@ export class SceneManager {
     this.moon.intensity = night * 0.09 * (0.3 + 0.7 * gloomK); this.moon.position.copy(this.moonDir).multiplyScalar(300);
     this.scene.environmentIntensity = 0.6;
     // auto-exposure target from a model of the scene illuminance (sun on the ground + sky dome), adapted slowly in render()
-    const E = this.sunLight.intensity * Math.max(0.05, sd.y) + 1.1 * THREE.MathUtils.smoothstep(sd.y, -0.2, 0.35) * (0.45 + 0.55 * gloomK) + 0.012;
+    const E = this.sunLight.intensity * Math.max(0.05, sd.y) + 1.1 * THREE.MathUtils.smoothstep(sd.y, -0.2, 0.35) * (1 + 1.2 * (1 - gloomK)) + 0.012;   // a grey sky is bright: the eye opens up only ~2x under cloud
     this.targetExposure = THREE.MathUtils.clamp(SceneManager.EXPOSURE_KEY / Math.pow(E, 0.82), 0.12, 5.5);   // <1 power: nights stay darker than noon
     const daylight = Math.max(0.06, day);
     this.baseDaylight = 1;
@@ -307,22 +308,15 @@ export class SceneManager {
     this.worldBuilder.setNightGlow?.(this.worldBuilder.city ? this.worldBuilder.city.night.value : 0);
     // height fog: valley haze by weather, coloured by the light it scatters (sky blue, warmed by a low sun, grey when overcast)
     const f = heightFog(this.scene);
-    f.near = (w === 'MIST' ? 0.0035 : w === 'TROPICAL_RAIN' ? 0.0016 : w === 'OVERCAST' ? 0.0007 : 0.00032) * (this.neo ? 1.3 : 1);
+    this.fogD0 = (w === 'MIST' ? 0.0035 : w === 'TROPICAL_RAIN' ? 0.0009 : w === 'OVERCAST' ? 0.0005 : 0.00032) * (this.neo ? 1.3 : 1);
     f.far = w === 'MIST' ? 1 / 45 : 1 / 140;
     const lit = THREE.MathUtils.smoothstep(sd.y, -0.12, 0.25);
     this.fogBase.setRGB(0.5, 0.63, 0.84).lerp(sun.color, (0.25 + 0.5 * (1 - THREE.MathUtils.clamp(sd.y * 3, 0, 1))) * lit).multiplyScalar(0.62 * lit + 0.012);
-    this.fogBase.lerp(new THREE.Color(0.5, 0.53, 0.57).multiplyScalar(0.55 * lit + 0.012), 1 - gloomK);
+    this.fogBase.lerp(new THREE.Color(0.5, 0.53, 0.57).multiplyScalar(0.3 * lit + 0.012), 1 - gloomK);
     this.post?.setGrade(sd.y, this.skyGloom, this.neo);
     this.refreshEnvironmentMap();
 
-    // Wet road puddles and mirror reflections
-    for (const mesh of this.worldBuilder.roadMeshes) {
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      if (mat) {
-        mat.roughness = 0.72 - env.wetness * 0.62; // High gloss mirror sheen when wet
-        mat.metalness = 0.15 + env.wetness * 0.5;
-      }
-    }
+    // wet roads: handled per pixel by the shared wet-surface term (lamp-light.ts: darkening, gloss, puddles, ripples)
   }
 
   private modelSpins = [0, 0, 0, 0];
@@ -330,7 +324,7 @@ export class SceneManager {
     if (!this.vehicleMeshGroup || !this.vehicleParts) return;
 
     this.worldBuilder.update(vehicle.position.x, vehicle.position.z);
-    { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['exposure'] = () => this.exposureInfo; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
+    { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['exposure'] = () => this.exposureInfo; sh['wet'] = (v: number) => { LAMP.uWet.value = v; this.wetTarget = v; }; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
     this.signals?.update(dt);
     this.updateDynamicEmitters(vehicle);
     this.roadTraffic?.update(dt, vehicle.position.x, vehicle.position.z);
@@ -343,6 +337,10 @@ export class SceneManager {
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
     this.weather.update(dt, vehicle.position, this.windKmh);
+    this.grass?.update(dt, this.cameraRig.camera.position, this.windKmh);
+    { // surfaces soak up in ~15 s of rain and dry over ~90 s; puddle ripples follow the rain itself
+      const w = LAMP.uWet.value, k = this.wetTarget > w ? dt / 15 : dt / 90; LAMP.uWet.value = w + THREE.MathUtils.clamp(this.wetTarget - w, -k, k);
+      LAMP.uRain.value = this.weather.rainAmount; LAMP.uWTime.value += dt; }
     this.skyClock += dt; this.sky.update(this.cameraRig.camera.position, this.sunDirSky, this.moonDir, this.skyNight, this.skyClock, this.skyCover, this.skyGloom, this.weather.lightning * 0.5, this.turbidity);
     this.scene.environmentIntensity = 0.6 + this.weather.lightning * 1.2;
     const clouds = this.worldBuilder.streets?.clouds;
@@ -513,12 +511,14 @@ export class SceneManager {
     }
     this.sunLight.shadow.mapSize.setScalar(q === 'ULTRA' || q === 'HIGH' ? 4096 : 2048); this.sunLight.shadow.map?.dispose(); (this.sunLight.shadow as { map: unknown }).map = null;
     if (this.blob) this.blob.visible = !shadows; else if (!shadows) this.makeBlobShadow();
+    this.grassDetail = sw ? [0, 0] : q === 'LOW' ? [0, 0] : q === 'MED' || (q === 'AUTO' && this.isMobile) ? [450, 2] : q === 'ULTRA' ? [1400, 4] : [900, 3]; this.grass?.setDetail(...this.grassDetail);
     this.pedFraction = q === 'LOW' ? 0.3 : q === 'MED' ? 0.65 : 1; this.pedestrians?.setCount(this.pedFraction);
     LAMP.uLampN.value = q === 'LOW' ? 14 : q === 'MED' || (q === 'AUTO' && this.isMobile) ? 22 : 24;
     this.weather.setDetail(q === 'LOW' ? 0.35 : q === 'MED' ? 0.65 : 1);
     this.tierDetail = q === 'LOW' ? 0.5 : q === 'MED' ? 0.75 : 1; this.worldBuilder.setDetailScale(this.tierDetail * this.autoDetail);
   }
   public get qualityTier(): QualityTier { return this.quality; }
+  private grass?: Grass; private grassDetail: [number, number] = [900, 3];
   private post?: PostStack; public postTier: PostTier = 'LOW'; private shadowRig?: ShadowRig;
   private syncPost(): void { const c = this.post?.composer; if (c) { c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(this.container.clientWidth, this.container.clientHeight); } }
 
@@ -531,9 +531,10 @@ export class SceneManager {
     this.govern(dtMs);
     { // eye adaptation (~2 s time constant) and fog in-scatter brightening when looking towards the sun
       const now = performance.now(), real = this.lastRenderT ? Math.min(1000, now - this.lastRenderT) : dtMs; this.lastRenderT = now;   // wall-clock: slow frames still adapt on time
-      const k = 1 - Math.exp(-real / 1500); this.exposure += (this.targetExposure - this.exposure) * k; this.renderer.toneMappingExposure = this.exposure;
+      const k = 1 - Math.exp(-real / 1500); this.exposure += (this.targetExposure - this.exposure) * k; this.renderer.toneMappingExposure = this.exposure; this.post?.setExposure(this.exposure);
       const f = this.scene.fog as THREE.Fog | null, cam = this.cameraRig.camera;
-      if (f) { const fw = cam.getWorldDirection(this.tmpV), mu = Math.max(0, fw.dot(this.sunDirSky)), g = Math.pow(mu, 6) * 0.6 * (1 - this.skyGloom); f.color.copy(this.fogBase).lerp(this.sunCol, g * 0.5).multiplyScalar(1 + g); }
+      if (f) { const fw = cam.getWorldDirection(this.tmpV), mu = Math.max(0, fw.dot(this.sunDirSky)), g = Math.pow(mu, 8) * 0.3 * (1 - this.skyGloom); f.color.copy(this.fogBase).lerp(this.sunCol, g * 0.5).multiplyScalar(1 + g);
+        const gy = this.worldBuilder.calculateRawTerrainHeight(cam.position.x, cam.position.z); f.near = this.fogD0 * Math.exp(Math.min(20, Math.max(-20, f.far * gy))); }   // density quoted at the local ground, wherever the town sits
       if (this.hills && f) { const c = cam.position; this.hills.position.set(c.x, c.y - 20, c.z); this.hillMat.color.copy(f.color).multiplyScalar(0.7).lerp(new THREE.Color(0.3, 0.4, 0.46), 0.35); }
     }
     if (this.topView) { const c = this.cameraRig.camera, t = this.topView; c.up.set(0, 0, -1); c.position.set(t.x, this.worldBuilder.calculateRawTerrainHeight(t.x, t.z) + t.h, t.z); c.lookAt(t.x, c.position.y - 100, t.z); c.fov = 50; c.updateProjectionMatrix(); }

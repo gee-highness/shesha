@@ -5,6 +5,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LUTPass } from 'three/examples/jsm/postprocessing/LUTPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 /** A colour grade, applied in display space through a 3D LUT. */
 export interface Grade { sat: number; contrast: number; temp: number; tint: number; shadows: [number, number, number]; highs: [number, number, number]; lift: number }
@@ -42,17 +43,17 @@ export function bakeLUT(g: Grade, size = 24, tex?: THREE.Data3DTexture): THREE.D
 export type PostTier = 'LOW' | 'MED' | 'HIGH' | 'ULTRA';
 
 /**
- * The post stack per quality tier. LOW: none (tone mapping in the materials). MED: tone map + LUT grade. HIGH: + GTAO ambient
+ * The post stack per quality tier. LOW: none (tone mapping in the materials). MED: bloom + tone map + LUT grade. HIGH: + GTAO ambient
  * occlusion at half resolution (normals from depth, no extra scene pass) + SMAA. ULTRA: GTAO at full resolution.
  */
 export class PostStack {
   composer: EffectComposer | null = null;
-  private ao?: GTAOPass; private lut?: LUTPass; private lutTex = bakeLUT(GRADES.noon);
+  private ao?: GTAOPass; private bloom?: UnrealBloomPass; private lut?: LUTPass; private lutTex = bakeLUT(GRADES.noon);
   private gradeKey = '';
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {}
 
   setTier(tier: PostTier): void {
-    this.composer?.dispose(); this.composer = null; this.ao = undefined; this.lut = undefined;
+    this.composer?.dispose(); this.composer = null; this.ao = undefined; this.lut = undefined; this.bloom = undefined;
     if (tier === 'LOW') return;
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const depth = new THREE.DepthTexture(size.x, size.y); depth.type = THREE.UnsignedIntType;
@@ -70,6 +71,8 @@ export class PostStack {
       if (tier === 'HIGH') { const base = ao.setSize.bind(ao); ao.setSize = (w: number, h: number) => base(Math.ceil(w / 2), Math.ceil(h / 2)); ao.setSize(size.x, size.y); }
       c.addPass(ao); this.ao = ao;
     }
+    // physically scaled bloom on the HDR buffer: only what is truly brighter than the exposed white glows (sun glints, lamps, neon)
+    const bl = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.12, 0.5, 3); c.addPass(bl); this.bloom = bl;
     c.addPass(new OutputPass());
     this.lut = new LUTPass({ lut: this.lutTex, intensity: 1 }); c.addPass(this.lut);
     if (tier === 'HIGH' || tier === 'ULTRA') c.addPass(new SMAAPass());
@@ -78,6 +81,8 @@ export class PostStack {
   }
 
   setSize(w: number, h: number): void { this.composer?.setSize(w, h); }
+  /** Keep the bloom threshold at ~1.3x display white whatever the eye adaptation is doing. */
+  setExposure(e: number): void { if (this.bloom) this.bloom.threshold = 2.2 / Math.max(0.05, e); }
 
   /** Pick the grade for the sun height / weather / theme; re-bakes the LUT only when it changes noticeably. */
   setGrade(sunY: number, gloom: number, neo: boolean): void {

@@ -1,3 +1,4 @@
+import { waterMaterial } from './water';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetLibrary } from './asset-library';
@@ -621,7 +622,7 @@ export class WorldBuilder {
           float lum = mix(l1, 0.6 + (l1 - 0.35) * 0.45, urban);
           diffuseColor.rgb *= (0.45 + lum * 1.35) * (0.7 + l2 * 0.8);
           float lg = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-          diffuseColor.rgb = mix(vec3(lg), diffuseColor.rgb, 1.28) * mix(vec3(0.84, 0.92, 0.86), vec3(1.0), urban);
+          diffuseColor.rgb = mix(vec3(lg), diffuseColor.rgb, 1.28) * mix(vec3(0.95, 0.92, 0.74), vec3(1.0), urban);   // Eswatini veld: olive-gold, never cyan
           diffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0);
           { // real aerial photo (2 m/px) over the surveyed city; fades to the satellite colour at its ragged edge
             vec2 ouv = vec2((vW.x - uOrthoBox.x) / (uOrthoBox.y - uOrthoBox.x), 1.0 - (vW.z - uOrthoBox.z) / (uOrthoBox.w - uOrthoBox.z));
@@ -792,7 +793,7 @@ export class WorldBuilder {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
     };
     const mk = () => new THREE.MeshStandardMaterial({ map: markTex(), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
-    const water = new THREE.MeshStandardMaterial({ color: 0x3b6f8a, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.9 });
+    const water = waterMaterial();
     const mats: Record<string, THREE.Material> = { asph, dirt, mark: mk(), water };
     addLampLight(mats['mark']); this.markMat = mats['mark'] as THREE.MeshStandardMaterial; this.asphMat = asph as THREE.MeshStandardMaterial;
     const map = new Map<string, Map<string, GeoBuf>>();
@@ -862,7 +863,7 @@ export class WorldBuilder {
   }
 
   private buildWater(scene: THREE.Scene, polys: { p: number[] }[]): void {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x35657f, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.92 });
+    const mat = waterMaterial();
     const buf = new GeoBuf();
     for (const wp of polys) {
       const c: THREE.Vector2[] = []; let minH = 1e9;

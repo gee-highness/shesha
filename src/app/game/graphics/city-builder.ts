@@ -119,7 +119,7 @@ export class CityBuilder {
   /** Procedural windows/doors/glazing in the shader, lit at night, over the real photographic wall textures. */
   private windowize(m: THREE.MeshStandardMaterial): void {
     const night = this.night, neoU = this.neo;
-    const prev = m.onBeforeCompile, k0 = m.customProgramCacheKey; m.customProgramCacheKey = () => (k0 ? k0.call(m) : '') + '|win';
+    const prev = m.onBeforeCompile, k0 = m.customProgramCacheKey; m.customProgramCacheKey = () => (k0 ? k0.call(m) : '') + '|win2';
     m.onBeforeCompile = (sh, r) => {
       prev?.call(m, sh, r);
       sh.uniforms['uNight'] = night; sh.uniforms['uNeo'] = neoU; sh.uniforms['uWinAtlas'] = { value: windowAtlas() };
@@ -146,6 +146,30 @@ export class CityBuilder {
             win = wm.r; glass = wm.g; mull = wm.b; door = wm.a * step(0.75, fract(bi*0.618+sd*7.0)) * step(st, 1.5);
           }
           vec3 glassCol = mix(vec3(0.05,0.08,0.11), vec3(0.16,0.3,0.36), glass * 0.8);
+          // interior mapping: a box room behind every window cell (bay x floor), ray-traced in the wall's tangent frame
+          float roomLight = 1.0;
+          if (win > 0.01 && dot(vViewPosition, vViewPosition) < 22500.0) {
+            vec3 P = -vViewPosition, dp1 = dFdx(P), dp2 = dFdy(P); vec2 du1 = dFdx(vWUv), du2 = dFdy(vWUv);
+            vec3 Nf = normalize(cross(dp1, dp2)); if (dot(Nf, vViewPosition) < 0.0) Nf = -Nf;
+            vec3 p2 = cross(dp2, Nf), p1 = cross(Nf, dp1);
+            vec3 T = p2 * du1.x + p1 * du2.x, Bt = p2 * du1.y + p1 * du2.y; float im = inversesqrt(max(max(dot(T, T), dot(Bt, Bt)), 1e-12));
+            vec3 V = normalize(P); vec3 rd = vec3(dot(V, T * im), dot(V, Bt * im), -dot(V, Nf));   // x along the wall, y up, z into the room
+            vec3 ro = vec3(bay, flr, 0.0); float dz = 0.9;
+            vec3 tt = vec3(((rd.x > 0.0 ? 1.0 : 0.0) - ro.x) / (abs(rd.x) > 1e-4 ? rd.x : 1e-4), ((rd.y > 0.0 ? 1.0 : 0.0) - ro.y) / (abs(rd.y) > 1e-4 ? rd.y : 1e-4), dz / max(rd.z, 1e-4));
+            float t = min(min(tt.x, tt.y), tt.z); vec3 hp = ro + rd * t;
+            float rh = h11(bi * 3.7 + fl * 11.3 + sd * 53.0);
+            vec3 wallC = mix(vec3(0.62, 0.58, 0.5), vec3(0.45, 0.55, 0.6), step(0.5, rh)) * (0.75 + 0.25 * h11(rh * 91.0));
+            vec3 rc = wallC;
+            if (t == tt.y) rc = rd.y < 0.0 ? mix(vec3(0.26, 0.18, 0.12), vec3(0.35, 0.33, 0.3), step(0.6, rh)) : vec3(0.82, 0.8, 0.76);   // floor / ceiling
+            else if (t == tt.z) { rc = wallC * 0.9; float furn = step(hp.y, 0.28 + 0.2 * h11(rh * 7.0)) * step(0.2, hp.x) * step(hp.x, 0.75); rc = mix(rc, vec3(0.2, 0.16, 0.14), furn); }   // back wall + a sofa/desk silhouette
+            float depthShade = 1.0 - 0.55 * clamp(hp.z / dz, 0.0, 1.0);
+            float curtain = step(0.7, h11(rh * 17.0)) * smoothstep(0.35, 0.3, abs(bay - 0.5));
+            rc = mix(rc, vec3(0.75, 0.68, 0.55), curtain * 0.85);
+            roomLight = depthShade * (0.85 + 0.3 * h11(rh * 29.0));
+            float fres = pow(1.0 - clamp(rd.z, 0.0, 1.0), 4.0);
+            glassCol = mix(rc * depthShade * mix(0.16, 0.5, uNight), glassCol, 0.25 + 0.6 * fres) * (1.0 - glass * 0.25) + glassCol * glass * 0.25;
+            glassCol = mix(glassCol, rc * depthShade, 0.0);
+          }
           vec3 neonCol = mix(vec3(0.1,0.9,1.0), vec3(1.0,0.22,0.8), step(0.62, h11(sd*37.0 + 3.0)));
           glassCol = mix(glassCol, mix(vec3(0.02,0.05,0.09), vec3(0.05,0.3,0.45), glass*0.7 + 0.25), uNeo);
           float lit = step(mix(0.78, 0.5, uNeo), h11(bi*13.1 + fl*7.7 + sd*91.0)) * max(uNight, uNeo * 0.14) * win;
@@ -167,7 +191,7 @@ export class CityBuilder {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = mix(roughnessFactor, 0.05, win * 0.9);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += lit * mix(vec3(1.0, 0.72, 0.36), neonCol, uNeo) * 0.95;
+          totalEmissiveRadiance += lit * mix(vec3(1.0, 0.72, 0.36), neonCol, uNeo) * 0.95 * roomLight;
           totalEmissiveRadiance += uNeo * smoothstep(0.955, 0.99, flr) * step(0.0, vWUv.y) * neonCol * mix(0.3, 1.3, uNight) * step(0.5, st);`);
     };
   }
