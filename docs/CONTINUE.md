@@ -53,6 +53,7 @@
 
 - Trailer (Digit8): hitch physics (swing, wag, jackknife) + towed mass; test in physics suite.
 
+- M4 vault/mantle (on-foot.ts): jump into a ledge = vault (vaults++), blocked wall-high step + jump + W = mantle (climbs++). Tested: scripts/shots/vault.js (1.6 m ledge reached, vaults=1; mantle branch itself untested).
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.

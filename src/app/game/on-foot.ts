@@ -41,6 +41,11 @@ export class OnFoot {
   step(dt: number, inp: FootInput, cars: CarBody[]): void {
     if (!this.active) return;
     if (this.downT > 0) { this.downT -= dt; inp = { fwd: 0, turn: 0, strafe: 0, sprint: false, jump: false }; }   // knocked flat: get up first
+    if (this.climbT > 0) {   // mantling: up first, then over the edge
+      this.climbT -= dt; const u = 1 - Math.max(0, this.climbT) / 0.75, up = Math.min(1, u / 0.6), fw = Math.max(0, (u - 0.5) / 0.5);
+      this.pos.set(this.climbFrom.x + (this.climbTo.x - this.climbFrom.x) * fw, this.climbFrom.y + (this.climbTo.y - this.climbFrom.y) * up, this.climbFrom.z + (this.climbTo.z - this.climbFrom.z) * fw);
+      this.peakY = this.pos.y; this.speed = 0; this.phase += dt * 4; this.quat.setFromAxisAngle(this.yAxis, this.yaw); if (this.climbT <= 0) { this.pos.copy(this.climbTo); this.climbs++; } return;
+    }
     this.crouching = !!inp.crouch && !this.swimming;
     const sprint = inp.sprint && !this.crouching && !this.swimming && this.stamina > 2 && inp.fwd > 0.1;
     this.stamina = Math.max(0, Math.min(100, this.stamina + (sprint ? -9 : 14) * dt));   // ~11 s of sprinting, refills in ~7 s
@@ -63,15 +68,23 @@ export class OnFoot {
       if (was) { this.grounded = false; this.peakY = this.pos.y; } }
     // ground: walk up kerbs and steps, fall off ledges
     let g = this.world.groundHeightAt(this.pos.x, this.pos.z, oy + STEP_UP);
-    if (g > oy + STEP_UP && this.grounded) { this.pos.x = ox; this.pos.z = oz; g = this.world.groundHeightAt(ox, oz, oy + STEP_UP); }   // a wall-high step: blocked
-    if (inp.jump && this.grounded) { this.vy = JUMP_V; this.grounded = false; }
+    if (g > oy + STEP_UP && this.grounded) {   // a wall-high step: blocked, unless it is a ledge we can mantle (jump while walking at it)
+      const ax = this.pos.x + fx * 0.5, az = this.pos.z + fz * 0.5, top = this.world.groundHeightAt(ax, az, oy + 2.3);
+      if (inp.jump && inp.fwd > 0.2 && top - oy <= 2.1 && top > oy + STEP_UP) { this.climbT = 0.75; this.climbFrom.set(ox, oy, oz); this.climbTo.set(ax, top, az); this.vx = this.vz = 0; this.vy = 0; this.grounded = true; this.pos.set(ox, oy, oz); return; }
+      this.pos.x = ox; this.pos.z = oz; g = this.world.groundHeightAt(ox, oz, oy + STEP_UP);
+    }   // a wall-high step: blocked
+    if (inp.jump && this.grounded) {
+      if (this.leanWall && inp.fwd > 0.3 && !this.crouching) { this.vy = 10.5; this.vx = fx * 3.2; this.vz = fz * 3.2; this.vaults++; }   // vault a fence / low wall
+      else this.vy = JUMP_V;
+      this.grounded = false;
+    }
     this.vy -= GRAV * dt; this.pos.y += this.vy * dt;
     if (!this.grounded) this.peakY = Math.max(this.peakY, this.pos.y);
     if (this.pos.y <= g) {
       if (!this.grounded) { const drop = this.peakY - g; if (drop > 3.5) { this.hurt((drop - 3.5) * 14); this.downT = Math.min(3, 0.6 + drop * 0.15); } }   // fall damage past ~3.5 m
       this.pos.y = g; this.vy = 0; this.grounded = true; this.peakY = g;
     } else if (this.pos.y > g + 0.08) { if (this.grounded) this.peakY = this.pos.y; this.grounded = false; }
-    this.world.collision.pushCircle(this.pos, R, this.pos.y);
+    this.leanWall = this.world.collision.pushCircle(this.pos, R, this.pos.y);
     for (const c of cars) if (OnFoot.pushBox(this.pos, R, c)) {
       const sp = Math.hypot(c.vx, c.vz);
       if (sp > 3 && this.downT <= 0) { this.hurt(sp * 4.5); this.downT = 2.5; this.vx = c.vx * 0.8; this.vz = c.vz * 0.8; this.vy = Math.min(6, sp * 0.3); this.grounded = false; }   // run over: thrown along the car's path
@@ -84,6 +97,8 @@ export class OnFoot {
   /** Take damage; at 0 the player "wastes" and respawns (handled by the app via `wasted`). */
   hurt(n: number): void { this.health = Math.max(0, this.health - n); if (!this.health) this.wasted = true; }
   wasted = false;
+  /** Mantle / vault state and counters. */
+  climbT = 0; climbs = 0; vaults = 0; private leanWall = false; private climbFrom = new THREE.Vector3(); private climbTo = new THREE.Vector3();
 
   /** Circle out of an oriented car box. */
   static pushBox(p: { x: number; z: number }, r: number, c: CarBody): boolean {
