@@ -1,6 +1,6 @@
 # CONTINUE — live status (update every session)
 
-**Plan:** `docs/GTA6_PLAN.md` · **Version:** 0.7.0 (M0 + M1; release pending owner: PR → main, run Release with tag v0.7.0)
+**Plan:** `docs/GTA6_PLAN.md` · **Version:** 0.7.0 (M0 + M1; release pending owner: PR → main, run Release with tag v0.7.0) · since then on branch: M2 part, M4 v1, M5 v1
 
 ## Done
 - v0.6.1: car-within-a-car fix, lamps, hitboxes, cameras, tree handoff, permanent `releases/latest` download links.
@@ -15,11 +15,26 @@
   procedural 3D-LUT grades per time of day/weather; `shadow-rig.ts` CSM (HIGH 3, ULTRA 4 cascades, 600 m); new ULTRA tier.
   Checks: `scripts/shots/times-of-day.js`, `scripts/shots/tiers.js`.
 
+- **M2 (partial, 53fbc4d):** wet surfaces + puddles + rain ripples (`lamp-light.ts`), bloom, interior-mapped windows (`city-builder.ts`),
+  instanced grass (`grass.ts`), water material (`water.ts`), fog normalised to local ground. Checks: `rain.js`, `grass.js`.
+- **M4 v1 (on foot):** `game/on-foot.ts` capsule controller (walk / Shift sprint with stamina / Space jump, steps, ledges, fall damage,
+  run over by cars, health regen to 50 %, WASTED -> back to car), `CollisionWorld.pushCircle`, V-Me avatar with walk cycle;
+  E (pad Triangle tap; hold = reset) exits on the RHD driver side / re-enters / carjacks the nearest traffic car (`RoadTraffic.take`);
+  world, traffic, people, weather and shadows follow `SceneManager.focus`. On-foot HUD. Check: `scripts/shots/on-foot.js`.
+- **M5 v1 (combat + police):** pistol (left click / Z / pad R1 on foot): tracer, muzzle flash, `AudioService.playShot`; people drop
+  (`Pedestrians.shoot`), witnesses panic. `graphics/police.ts`: witnessed crimes (carjack, run-over, shots, shooting people/police,
+  ramming police) raise 1-5 stars; units spawn out of sight, route over the road graph, close in and ram; rammed/shot units stall
+  and drop out; out of sight long enough = lose a star; standing still beside a unit = BUSTED. Stars HUD + siren. Check: `police.js`.
+
 ## Next
 1. Bump version to 0.7.0 (package.json, package-lock lines 3 & 9,
    android/app/build.gradle versionCode), HANDOFF entry, ask owner to merge + run Release `v0.7.0`.
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
-3. M2: PBR materials (KTX2), facades + interior mapping, road wear/decals, wet/water, grass/rocks (plan §2.2–2.4).
+3. M2 rest: road wear/decals, rocks, more vegetation species, KTX2 PBR sets.
+4. M4 v2: crouch, climb/vault, swim, ragdoll + get-up, foot IK, proper door animation; carjack keeps the stolen car's model (M7).
+5. M5 v2: weapon wheel + more weapons/ammo/pickups, aim mode + lock-on, cover, police on foot shooting back, roadblocks,
+   helicopter at 4+, hospital/police-station respawn with fee, wallet (M9).
+6. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes
 - Downed people draw as the simple figure (V-Me avatar returns when upright); avatar ragdoll pose = later polish. Traffic knocks people down but feels no impulse.

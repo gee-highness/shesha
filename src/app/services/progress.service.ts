@@ -1,0 +1,58 @@
+import { Injectable, signal } from '@angular/core';
+
+/** Everything that survives a reload: money, where you were, what you drove, the clock and lifetime stats. */
+export interface SaveGame {
+  v: 1; at: number;
+  cash: number; bank: number;
+  pos: [number, number, number, number] | null;   // x, y, z, yaw of the player's car
+  car: string | null; hour: number | null; weather: string | null;
+  stats: Record<string, number>;
+}
+const KEY = 'shesha.save.', SLOTS = 3;
+const fresh = (): SaveGame => ({ v: 1, at: 0, cash: 2500, bank: 0, pos: null, car: null, hour: null, weather: null, stats: {} });
+
+/**
+ * Save slots + the wallet (Emalangeni, E). Autosaves every 30 s and on page hide into localStorage (slot 0 = autosave);
+ * manual slots 1..2. Cash is lost on WASTED (hospital) and fined on BUSTED; the bank is safe.
+ */
+@Injectable({ providedIn: 'root' })
+export class ProgressService {
+  readonly cash = signal(2500);
+  readonly bank = signal(0);
+  stats: Record<string, number> = {};
+  /** Filled by the app just before a save (position, car, clock). */
+  snapshot?: () => Pick<SaveGame, 'pos' | 'car' | 'hour' | 'weather'>;
+  private t = 0;
+
+  constructor() {
+    const s = this.read(0); if (s) { this.cash.set(s.cash); this.bank.set(s.bank); this.stats = { ...s.stats }; }
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', () => this.save(0));
+  }
+
+  /** Money in (+) or out (-). Spending more than you carry takes the rest from the bank; returns false if you cannot pay at all. */
+  pay(n: number, why = ''): boolean {
+    if (n >= 0) { this.cash.update((c) => c + Math.round(n)); return true; }
+    const need = -Math.round(n), c = this.cash();
+    if (c >= need) { this.cash.set(c - need); return true; }
+    if (c + this.bank() < need) { this.cash.set(0); this.bank.update((b) => Math.max(0, b - (need - c))); this.count('debt:' + why); return false; }
+    this.cash.set(0); this.bank.update((b) => b - (need - c)); return true;
+  }
+  deposit(n: number): void { n = Math.min(n, this.cash()); this.cash.update((c) => c - n); this.bank.update((b) => b + n); }
+  count(k: string, n = 1): void { this.stats[k] = (this.stats[k] ?? 0) + n; }
+
+  /** Call every frame: autosave each 30 s. */
+  tick(dt: number): void { this.t += dt; if (this.t > 30) { this.t = 0; this.save(0); } }
+
+  save(slot: number): SaveGame {
+    const g: SaveGame = { ...fresh(), ...(this.snapshot?.() ?? {}), at: Date.now(), cash: this.cash(), bank: this.bank(), stats: { ...this.stats } };
+    try { localStorage.setItem(KEY + slot, JSON.stringify(g)); } catch { /* storage full or blocked: play on */ }
+    return g;
+  }
+  read(slot: number): SaveGame | null {
+    try { const raw = localStorage.getItem(KEY + slot); if (!raw) return null; const g = JSON.parse(raw) as SaveGame; return g?.v === 1 ? { ...fresh(), ...g } : null; } catch { return null; }
+  }
+  slots(): (SaveGame | null)[] { return Array.from({ length: SLOTS }, (_, i) => this.read(i)); }
+  /** Load a slot's wallet + stats; returns it so the app can restore position / car / clock. */
+  load(slot: number): SaveGame | null { const g = this.read(slot); if (!g) return null; this.cash.set(g.cash); this.bank.set(g.bank); this.stats = { ...g.stats }; return g; }
+  wipe(): void { for (let i = 0; i < SLOTS; i++) try { localStorage.removeItem(KEY + i); } catch { /* ignore */ } const f = fresh(); this.cash.set(f.cash); this.bank.set(f.bank); this.stats = {}; }
+}

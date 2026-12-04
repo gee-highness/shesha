@@ -14,6 +14,7 @@ import { TelemetryService } from '../../services/telemetry.service';
 import { GamepadService } from '../../services/gamepad.service';
 import { FestivalService } from '../../services/festival.service';
 import { AudioService } from '../../services/audio.service';
+import { ProgressService } from '../../services/progress.service';
 import { EnvironmentService } from '../../services/environment.service';
 import type { WorldBuilder } from '../../game/graphics/world-builder';
 import { RaceService } from '../../services/race.service';
@@ -73,6 +74,7 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
 
       <!-- Top-right: time / weather / input -->
       <div class="absolute top-3 sm:top-4 pointer-events-auto hud-card px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-3 sm:gap-4 text-xs" [ngClass]="compact() ? 'right-[64px]' : 'right-3 sm:right-4'">
+        <div class="flex items-center gap-1 font-mono font-bold text-emerald-300" title="Cash (bank: E{{ progress.bank() }})">E{{ progress.cash() }}</div>
         <div class="flex items-center gap-1.5"><mat-icon class="text-amber-300 !text-base">schedule</mat-icon><span class="font-mono font-semibold">{{ formatTimeOfDay() }}</span></div>
         <div class="flex items-center gap-1.5"><mat-icon class="text-sky-300 !text-base">{{ getWeatherIcon() }}</mat-icon><span class="capitalize" [class.hidden]="compact()">{{ envService.weather().toLowerCase().replace('_', ' ') }}</span></div>
         <div class="items-center gap-1.5" [ngClass]="compact() ? 'hidden' : 'hidden md:flex'" [class.text-emerald-300]="gamepadService.isConnected()" [class.text-zinc-500]="!gamepadService.isConnected()">
@@ -137,6 +139,12 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
         <canvas #minimapCanvas width="224" height="224" class="w-full aspect-square rounded-xl"></canvas>
       </div>
 
+      <!-- Wanted level -->
+      @if (wanted(); as w) {
+        <div class="absolute pointer-events-none top-[84px] right-24 max-sm:right-16 flex gap-1 text-2xl" [class.animate-pulse]="w.search">
+          @for (i of [1, 2, 3, 4, 5]; track i) { <span [class]="i <= w.stars ? 'text-amber-300 drop-shadow-[0_0_6px_rgba(255,200,0,.8)]' : 'text-zinc-600/70'">★</span> }
+        </div>
+      }
       <!-- On foot: health + stamina instead of the gauges -->
       @if (foot(); as f) {
         <div class="absolute pointer-events-none bottom-6 right-20 max-sm:right-16 w-[200px] hud-card p-3 space-y-2">
@@ -246,6 +254,7 @@ export class HudComponent {
   public festivalService = inject(FestivalService);
   public audioService = inject(AudioService);
   public envService = inject(EnvironmentService);
+  public progress = inject(ProgressService);
   public worldPipeline = inject(WorldPipelineService);
   public hapticsService = inject(HapticsService);
   public settings = inject(SettingsService);
@@ -255,6 +264,8 @@ export class HudComponent {
   compact = input<boolean>(false);
 
   /** Set by the app while the player is on foot (percentages), null while driving. */
+  /** Wanted stars (null = clean); `search` = the police have lost sight of you. */
+  readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
   readonly foot = signal<{ health: number; stamina: number } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;
 

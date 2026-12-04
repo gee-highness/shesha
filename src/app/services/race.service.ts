@@ -1,4 +1,5 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { ProgressService } from './progress.service';
 import { RACES, RacePhase, RaceResult } from '../game/graphics/race';
 
 /** Street-race HUD state (copied from the Race object ~10 Hz by the app), the event menu and personal bests. */
@@ -20,6 +21,7 @@ export class RaceService {
   readonly remaining = signal(0);
   readonly offRoute = signal(false);
   readonly order = signal<string[]>([]);
+  private progress = inject(ProgressService);
   readonly result = signal<(RaceResult & { best: boolean }) | null>(null);
   readonly bests = signal<Record<string, number>>((() => { try { return JSON.parse(localStorage.getItem('shesha.races') ?? '{}') as Record<string, number>; } catch { return {}; } })());
   /** Set by the app: start event i / abandon the current one. */
@@ -31,6 +33,7 @@ export class RaceService {
     const old = this.bests()[r.id], best = !old || r.time < old;
     if (best) { const b = { ...this.bests(), [r.id]: r.time }; this.bests.set(b); try { localStorage.setItem('shesha.races', JSON.stringify(b)); } catch { /* private mode */ } }
     this.result.set({ ...r, best });
+    const prize = [0, 1500, 800, 400][r.pos] ?? 0; if (prize) { this.progress.pay(prize); this.progress.count('race-wins', r.pos === 1 ? 1 : 0); this.flash(`Prize: E${prize}`, 2500); }
   }
   fmt(t: number): string { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`; }
   ord(n: number): string { return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`; }

@@ -104,6 +104,24 @@ export class Pedestrians {
     return out;
   }
 
+  /** A bullet along the ray (origin o, unit dir d, max range): the first upright person within 0.4 m of it is knocked down. Returns the hit distance or -1. */
+  shoot(ox: number, oz: number, dx: number, dz: number, range: number): number {
+    let best: Ped | null = null, bt = range;
+    for (const p of this.peds) {
+      if (!p.active || p.down > 0) continue;
+      const rx = p.x - ox, rz = p.z - oz, t = rx * dx + rz * dz; if (t < 0 || t > bt) continue;
+      if (Math.hypot(rx - dx * t, rz - dz * t) < 0.4) { best = p; bt = t; }
+    }
+    if (!best) return -1;
+    best.vx = dx * 1.5; best.vz = dz * 1.5; best.vy = 1; best.down = 8 + Math.random() * 4; best.fallDir = Math.atan2(dx, dz); best.spin = (Math.random() - 0.5) * 3; best.h = 0.06; best.dodge = 0; this.shot++;
+    return bt;
+  }
+  public shot = 0;
+  /** People within r of a point who are upright (witnesses). */
+  witnesses(x: number, z: number, r: number): number { let n = 0; for (const p of this.peds) if (p.active && p.down <= 0 && Math.hypot(p.x - x, p.z - z) < r) n++; return n; }
+  /** Everyone within r scatters (runs away from the point). */
+  panic(x: number, z: number, r: number): void { for (const p of this.peds) if (p.active && p.down <= 0 && Math.hypot(p.x - x, p.z - z) < r) { p.speed = 3.4; } }
+
   /** Airborne / lying-down person: ballistic flight, ground friction, then stand back up and walk on. */
   private tumble(p: Ped, dt: number): void {
     const g = this.world.groundHeightAt(p.x, p.z, 1e3);

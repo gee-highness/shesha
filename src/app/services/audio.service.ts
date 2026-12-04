@@ -379,6 +379,20 @@ export class AudioService {
     }
   }
 
+  /** Pistol shot: a noise crack through a falling low-pass plus a low thump. */
+  public playShot(dist = 0): void {
+    if (!this.ctx || !this.isUnlocked || this.isMuted() || !this.masterGain) return;
+    try {
+      const t = this.ctx.currentTime, n = Math.floor(this.ctx.sampleRate * 0.3), buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(dist > 40 ? 1500 : 6000, t); lp.frequency.exponentialRampToValueAtTime(400, t + 0.25);
+      const g = this.ctx.createGain(), vol = 0.8 * this.sfxVolume() / (1 + dist / 30); g.gain.setValueAtTime(vol, t);
+      src.connect(lp).connect(g).connect(this.masterGain); src.start(t);
+      this.playCollision(0.5 / (1 + dist / 30));
+    } catch { return; }
+  }
+
   /**
    * Speed camera radar flash beep.
    */

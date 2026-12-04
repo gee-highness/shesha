@@ -11,6 +11,7 @@ import { installHeightFog, heightFog } from './height-fog';
 import { PostStack, PostTier } from './post-stack';
 import { ShadowRig } from './shadow-rig';
 import { Grass } from './grass';
+import { Police, type Crime } from './police';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -64,6 +65,7 @@ export class SceneManager {
   private modelWheelY: number[] = [];
   private modelRadius = 0.33;
   private roadTraffic?: RoadTraffic;
+  public police?: Police;
   /** Carjack the nearest traffic car (see RoadTraffic.take). */
   public takeTrafficCar(x: number, z: number, maxD: number) { return this.roadTraffic?.take(x, z, maxD) ?? null; }
   private pedestrians?: Pedestrians;
@@ -113,7 +115,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); });
+    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); });
   }
 
   private detectSoftwareGl(): void {
@@ -324,6 +326,8 @@ export class SceneManager {
   private modelSpins = [0, 0, 0, 0];
   /** Where the world centres (streaming, traffic, people, weather, shadows): the player on foot, or null = the car. */
   public focus: THREE.Vector3 | null = null;
+  /** Velocity of the player on foot (for the police bust check). */
+  public footVel = new THREE.Vector3();
   public syncVehicleVisuals(vehicle: RaycastVehicle, dt: number): void {
     if (!this.vehicleMeshGroup || !this.vehicleParts) return;
 
@@ -337,10 +341,15 @@ export class SceneManager {
       const fq = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), cfg = vehicle.config;
       const me: CarBody = { id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq.x, fq.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: vehicle.angularVelocity.y, mass: cfg.massKg };
       const imp = this.pedestrians.update(dt, fp.x, fp.z, this.focus ? 0 : vehicle.velocity.x, this.focus ? 0 : vehicle.velocity.z, [me, ...this.carBodies()]).get(-1);
-      if (imp) { vehicle.velocity.x -= imp.jx / cfg.massKg; vehicle.velocity.z -= imp.jz / cfg.massKg; }
+      if (imp) { vehicle.velocity.x -= imp.jx / cfg.massKg; vehicle.velocity.z -= imp.jz / cfg.massKg; this.reportCrime('runover'); }
       (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['pedHits'] = () => this.pedestrians?.hits;
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
+    this.playerPos.copy(vehicle.position);
+    if (this.police) {
+      const onFoot = !!this.focus; this.police.update(dt, { x: fp.x, z: fp.z, vx: onFoot ? this.footVel.x : vehicle.velocity.x, vz: onFoot ? this.footVel.z : vehicle.velocity.z, onFoot });
+    }
+    if (this.tracer?.visible) { this.tracerT -= dt; if (this.tracerT <= 0) { this.tracer.visible = false; this.muzzle!.intensity = 0; } }
     this.weather.update(dt, fp, this.windKmh);
     this.grass?.update(dt, this.cameraRig.camera.position, this.windKmh);
     { // surfaces soak up in ~15 s of rain and dry over ~90 s; puddle ripples follow the rain itself
@@ -434,10 +443,39 @@ export class SceneManager {
   /** Surface height under a vehicle (sent to other players so their copy of our car sits on the road). */
   public groundUnder(v: RaycastVehicle): number { return this.worldBuilder.groundHeightAt(v.position.x, v.position.z, v.position.y); }
   /** Every other vehicle as an oriented box: traffic, racers, other players. */
-  public carBodies(): CarBody[] { return [...(this.roadTraffic?.bodies() ?? []), ...(this.race?.bodies() ?? []), ...(this.remotes?.bodies() ?? [])]; }
+  public carBodies(): CarBody[] { return [...(this.roadTraffic?.bodies() ?? []), ...(this.police?.bodies() ?? []), ...(this.race?.bodies() ?? []), ...(this.remotes?.bodies() ?? [])]; }
   /** Hand the impulses from the player's crashes to the cars that were hit. */
-  public applyCarHits(hits: CarHit[]): void { for (const h of hits) { if (h.id < 2000) this.roadTraffic?.applyHit(h); else if (h.id < 3000) this.race?.hit(h.id, h.speed); } }
-  public hitTraffic(id: number, impact: number): void { if (id >= 3000) return; if (id >= 2000) this.race?.hit(id, impact); else this.roadTraffic?.hit(id, impact); }
+  public applyCarHits(hits: CarHit[]): void { for (const h of hits) { if (h.id < 2000) this.roadTraffic?.applyHit(h); else if (h.id < 3000) this.race?.hit(h.id, h.speed); else if (h.id >= 4000) { this.police?.hit(h.id, h.speed); if (h.speed > 2) this.reportCrime('ram-police', h.speed); } } }
+  public hitTraffic(id: number, impact: number): void { if (id >= 4000) { this.police?.hit(id, impact); return; } if (id >= 3000) return; if (id >= 2000) this.race?.hit(id, impact); else this.roadTraffic?.hit(id, impact); }
+  /** Crime at the player's position: reported if a pedestrian (40 m) or a police unit sees it. */
+  public reportCrime(c: Crime, _sev = 1): void {
+    const f = this.focus ?? this.playerPos; this.police?.crime(c, f.x, f.z, (this.pedestrians?.witnesses(f.x, f.z, 40) ?? 0) > 0);
+    if (c === 'shots' || c === 'shot-person') this.pedestrians?.panic(f.x, f.z, 60);
+  }
+  private playerPos = new THREE.Vector3();
+  private tracer?: THREE.Line; private tracerT = 0; private muzzle?: THREE.PointLight;
+  /**
+   * Fire one round from (o) along the unit direction d (horizontal aim, 120 m). People drop, police units take damage, traffic cars
+   * are struck (they brake). Draws a tracer and a muzzle flash. Returns what was hit.
+   */
+  public fire(o: THREE.Vector3, d: THREE.Vector3): 'person' | 'police' | 'car' | 'none' {
+    const R = 120, l = Math.hypot(d.x, d.z) || 1, dx = d.x / l, dz = d.z / l;
+    let hit: 'person' | 'police' | 'car' | 'none' = 'none', dist = R;
+    const tp = this.pedestrians?.shoot(o.x, o.z, dx, dz, R) ?? -1; if (tp >= 0) { hit = 'person'; dist = tp; }
+    const pu = this.police?.ray(o.x, o.z, dx, dz, dist); if (pu) { hit = 'police'; dist = pu[1]; this.police!.hit(pu[0], 12); }
+    if (hit === 'none') for (const c of this.roadTraffic?.bodies() ?? []) { const rx = c.x - o.x, rz = c.z - o.z, t = rx * dx + rz * dz; if (t > 0 && t < dist && Math.hypot(rx - dx * t, rz - dz * t) < c.hw + 0.2) { dist = t; hit = 'car'; this.roadTraffic?.hit(c.id, 6); } }
+    this.reportCrime(hit === 'person' ? 'shot-person' : hit === 'police' ? 'shot-police' : 'shots');
+    if (!this.tracer) {
+      this.tracer = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.8, fog: false }));
+      this.tracer.frustumCulled = false; this.scene.add(this.tracer);
+      this.muzzle = new THREE.PointLight(0xffc070, 0, 9, 2); this.scene.add(this.muzzle);
+    }
+    const pa = this.tracer.geometry.attributes['position'] as THREE.BufferAttribute;
+    pa.setXYZ(0, o.x + dx * 0.6, o.y, o.z + dz * 0.6); pa.setXYZ(1, o.x + dx * dist, o.y + d.y * dist, o.z + dz * dist); pa.needsUpdate = true;
+    this.tracer.visible = true; this.tracerT = 0.06; this.muzzle!.position.set(o.x + dx * 0.7, o.y, o.z + dz * 0.7); this.muzzle!.intensity = 40;
+    return hit;
+  }
+
   public raceUpdate(dt: number, p: RacePose): void { if (this.race?.active) this.race.update(dt, p, this.roadTraffic?.bodies() ?? []); }
 
   /** Chunky-pixel mode: fixed internal height per tier, nearest-neighbour upscaled. Cheap on the GPU and part of the look. */

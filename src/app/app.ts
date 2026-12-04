@@ -38,6 +38,7 @@ import { RaycastVehicle } from './game/physics/raycast-vehicle';
 import { CarSelectComponent } from './components/car-select/car-select.component';
 import { CAR_CATALOG, DEFAULT_CAR, CarDef, carConfig } from './game/cars';
 import { PaintService, type CarPaint } from './services/paint.service';
+import { ProgressService } from './services/progress.service';
 import { ControllerSetupComponent } from './components/controller-setup/controller-setup.component';
 import { MultiplayerComponent } from './components/multiplayer/multiplayer.component';
 import { MultiplayerService, FLAG } from './services/multiplayer.service';
@@ -88,6 +89,7 @@ export class App implements AfterViewInit, OnDestroy {
   public audioService = inject(AudioService);
   public tuningService = inject(TuningService);
   public paint = inject(PaintService);
+  public progress = inject(ProgressService);
   private paintKey = '';
   /** Repaint the car being driven whenever its paint job changes (garage or Tuning > Visuals); physics untouched. */
   private paintFx = effect(() => { const p = this.paint.currentPaint(), def = this.paint.current(); untracked(() => this.dressCar(def, p)); });
@@ -197,7 +199,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        foot: () => this.foot, traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        foot: () => this.foot, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -234,6 +236,14 @@ export class App implements AfterViewInit, OnDestroy {
         this.vehicle.velocity.set(0, 0, 0);
         this.vehicle.angularVelocity.set(0, 0, 0);
         this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.yaw);
+        // continue where the autosave left off (position, car, clock, weather)
+        const g = this.progress.read(0), wb = this.sceneManager.worldBuilder;
+        if (g?.pos && !/[?&]fresh/.test(location.search)) {
+          const [x, y, z, yaw] = g.pos; this.vehicle.position.set(x, wb.groundHeightAt(x, z, y + 2) + 0.9, z); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+          const def = CAR_CATALOG.find((c) => c.id === g.car); if (def && def.id !== this.currentCar().id) this.onChooseCar(def);
+          if (g.hour !== null) this.envService.setTimeOfDay(g.hour);
+        }
+        this.progress.snapshot = () => { const v = this.vehicle, f = this.fwdS.set(0, 0, 1).applyQuaternion(v.quaternion); return { pos: [Math.round(v.position.x * 10) / 10, Math.round(v.position.y * 10) / 10, Math.round(v.position.z * 10) / 10, Math.round(Math.atan2(f.x, f.z) * 100) / 100], car: this.currentCar().id, hour: this.envService.timeOfDayHours(), weather: this.envService.weather() }; };
       });
 
       // Auto-detect touch device
@@ -315,6 +325,7 @@ export class App implements AfterViewInit, OnDestroy {
       this.audioService.updateSurfaceAudio(telem.wheels[0].surfaceClass, telem.speedKmh);
 
       this.raceTick(frameDelta);
+      this.progress.tick(frameDelta);
 
       if (telem.backfirePop) {
         this.audioService.playBackfirePop();
@@ -356,10 +367,22 @@ export class App implements AfterViewInit, OnDestroy {
       this.drive.impact.update((v) => (v > 0.01 ? v * Math.exp(-3.2 * frameDelta) : 0));
       if (this.foot?.active) {
         this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw();
-        if (this.foot.wasted) { this.raceSvc.flash('WASTED', 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
+        if (this.foot.wasted) { const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
         const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina);
         if (!hf || hf.health !== fh || hf.stamina !== fs) this.hudComponent?.foot.set({ health: fh, stamina: fs });
       } else if (this.hudComponent?.foot()) this.hudComponent.foot.set(null);
+      { const pol = this.sceneManager.police;
+        if (pol) {
+          if (!pol.onEvent) pol.onEvent = (e, n) => {
+            if (e === 'busted') { const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); if (this.foot?.active) this.toggleFoot(true); }
+            else if (e === 'escaped') this.raceSvc.flash('You lost the police.', 2000);
+            else if (e === 'stars') this.raceSvc.flash(`Wanted: ${'★'.repeat(n)}`, 1200);
+          };
+          const fp = this.foot?.active ? this.foot.pos : this.vehicle.position, w = this.hudComponent?.wanted(), search = pol.stars > 0 && !pol.seen;
+          if (!pol.stars) { if (w) this.hudComponent?.wanted.set(null); } else if (!w || w.stars !== pol.stars || w.search !== search) this.hudComponent?.wanted.set({ stars: pol.stars, search });
+          this.audioService.setSiren(pol.siren(fp.x, fp.z));
+        }
+      }
       if (!this.foot?.active)
       this.sceneManager.cameraRig.update(
         frameDelta,
@@ -408,7 +431,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.animFrameId = requestAnimationFrame(this.loop);
   };
 
-  private nightFactor = 1;
+  private nightFactor = 1; private triT = 0; private triDone = false; private shotT = 0;
   /** One-shot controller actions (edge triggers), handled once per rendered frame. */
   private handlePad(pad0: ReturnType<GamepadService['pollControls']>): void {
     let pad = pad0; if (!pad.connected || !this.started()) return;
@@ -419,8 +442,13 @@ export class App implements AfterViewInit, OnDestroy {
     if (pad.toggleTelemetry) this.telemetryService.toggleTelemetry();
     if (pad.toggleMap) this.showMap.update((m) => !m);
     if (pad.togglePhoto) this.togglePhotoMode();
-    if (pad.resetCar) this.resetCarUpright();
-    if (pad.shiftUp && this.vehicle.currentGear < 6) { this.vehicle.currentGear++; this.audioService.playGearShift(); }
+    { // Triangle: tap = get in / out of a car, hold 0.6 s = put the car back on its wheels
+      const now = performance.now();
+      if (pad.resetCar) { if (!this.triT) this.triT = now; else if (!this.triDone && now - this.triT > 600) { this.triDone = true; if (!this.foot?.active) this.resetCarUpright(); } }
+      else if (this.triT) { if (!this.triDone) this.toggleFoot(); this.triT = 0; this.triDone = false; }
+    }
+    if (this.foot?.active && pad.shiftUp) this.shoot();
+    else if (pad.shiftUp && this.vehicle.currentGear < 6) { this.vehicle.currentGear++; this.audioService.playGearShift(); }
     if (pad.shiftDown && this.vehicle.currentGear > 1) { this.vehicle.currentGear--; this.audioService.playGearShift(); }
     if (pad.indicateLeft) this.drive.toggleLeft();
     if (pad.indicateRight) this.drive.toggleRight();
@@ -499,7 +527,7 @@ export class App implements AfterViewInit, OnDestroy {
       const fin = padActive ? { fwd: pad.throttle - pad.brake, turn: pad.steer, strafe: 0, sprint: pad.throttle > 0.85, jump: pad.handbrake } : this.showTouchControls() && !pad.connected
         ? { fwd: this.touchThrottle - this.touchBrake, turn: this.touchSteer, strafe: 0, sprint: this.touchThrottle > 0.85, jump: this.touchHandbrake }
         : { fwd: (this.keyThrottle ? 1 : 0) - (this.keyBrake ? 1 : 0), turn: (this.keySteerRight ? 1 : 0) - (this.keySteerLeft ? 1 : 0), strafe: 0, sprint: this.keySprint, jump: this.keyHandbrake };
-      this.foot.step(dt, fin, this.footCars());
+      { const ox = this.foot.pos.x, oz = this.foot.pos.z; this.foot.step(dt, fin, this.footCars()); this.sceneManager.footVel.set((this.foot.pos.x - ox) / dt, 0, (this.foot.pos.z - oz) / dt); }
       steer = 0; throttle = 0; brake = 1; handbrake = true; this.vehicle.reverse = false; this.steerSm = this.thrSm = this.brkSm = 0;
     }
     if (this.sceneManager.race?.holding) { throttle = 0; brake = 0; handbrake = true; this.vehicle.reverse = false; this.thrSm = 0; }
@@ -614,6 +642,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'F2') { event.preventDefault(); this.showPadSetup.update((v) => !v); this.gamepadService.cancelLearn(); return; }
     if (event.code === 'KeyJ') { this.mp.menu.update((v) => !v); return; }
     if (event.code === 'KeyE') { this.toggleFoot(); return; }
+    if (event.code === 'KeyZ') { this.shoot(); return; }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { this.keySprint = true; return; }
     switch (event.code) {
       case 'ArrowLeft':
@@ -684,7 +713,7 @@ export class App implements AfterViewInit, OnDestroy {
     }
   }
 
-  @HostListener('window:mousedown', ['$event']) onMouseDown(e: MouseEvent): void { if (e.button === 2) this.mouseLook = true; }
+  @HostListener('window:mousedown', ['$event']) onMouseDown(e: MouseEvent): void { if (e.button === 2) this.mouseLook = true; if (e.button === 0 && this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') this.shoot(); }
   @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) this.mouseLook = false; }
   @HostListener('window:contextmenu', ['$event']) onCtx(e: Event): void { if (this.started()) e.preventDefault(); }
   @HostListener('window:mousemove', ['$event']) onMouseMove(e: MouseEvent): void { if (this.mouseLook) { this.mlx += e.movementX * 0.012; this.mly += e.movementY * 0.012; } }
@@ -716,9 +745,21 @@ export class App implements AfterViewInit, OnDestroy {
       const t = this.sceneManager.takeTrafficCar(p.x, p.z, 3);
       if (!t) { this.raceSvc.flash('No car within reach.', 1200); return; }
       v.position.set(t.x, wb.groundHeightAt(t.x, t.z, t.y + 1) + 0.6, t.z); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
-      v.velocity.set(0, 0, 0); v.angularVelocity.set(0, 0, 0); this.foot.hijacks++;
+      v.velocity.set(0, 0, 0); v.angularVelocity.set(0, 0, 0); this.foot.hijacks++; this.progress.count('carjacks'); this.sceneManager.reportCrime('carjack');
     }
     this.foot.leave(); rig.body = this.carDims; this.sceneManager.focus = null;
+  }
+
+  /** Fire the pistol along the camera's view (on foot; ~3 rounds a second). */
+  public shoot(): void {
+    if (!this.foot?.active || this.foot.downT > 0) return;
+    const now = performance.now(); if (now - this.shotT < 300) return; this.shotT = now;
+    const cam = this.sceneManager.cameraRig.camera, d = cam.getWorldDirection(new THREE.Vector3());
+    this.foot.yaw = Math.atan2(d.x, d.z);   // turn to face the shot
+    const o = this.foot.pos.clone(); o.y += 1.35;
+    const hit = this.sceneManager.fire(o, d); this.audioService.playShot();
+    this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.05);
+    if (hit !== 'none') this.hapticsService.triggerImpulse('collision', 0.2, 0.3, 60);
   }
 
   public resetCarUpright(): void {
