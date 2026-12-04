@@ -13,7 +13,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export type CarKind =
   | 'sedan' | 'hatch' | 'bakkie' | 'suv' | 'minibus' | 'coach' | 'coupe' | 'bakkie1' | 'cruiser'
   | 'sport' | 'hothatch' | 'gt' | 'hyper' | 'taxi' | 'police' | 'lux' | 'kombi' | 'box' | 'dropside' | 'lorry' | 'flatbed'
-  | 'fire' | 'garbage' | 'ambulance' | 'trophy' | 'tractor' | 'loader' | 'kart' | 'moto';
+  | 'fire' | 'garbage' | 'ambulance' | 'trophy' | 'tractor' | 'loader' | 'kart' | 'moto' | 'quad';
 
 type Kit = 'plain' | 'sport' | 'gt' | 'hyper' | 'off' | 'lux' | 'work' | 'bus' | 'police' | 'taxi' | 'retro' | 'trophy' | 'truck';
 type Rim = 'multi' | 'five' | 'mesh' | 'steel' | 'race' | 'turbine' | 'truck' | 'tractor' | 'kart';
@@ -75,6 +75,7 @@ const SPECS: Record<CarKind, Spec> = {
   tractor: { L: 4.1, W: 2.1, H: 2.9, wr: 0.5, wrR: 0.82, ax: [-1.0, 1.3], belt: 1.4, sill: 0.6, prof: [[-2, 1], [2, 1]], glass: [], kit: 'work', rim: 'tractor', head: 'round', grille: 'slat', tail: 'round', special: 'tractor', tw: 0.34 },
   loader: { L: 5.0, W: 2.1, H: 2.9, wr: 0.5, wrR: 0.82, ax: [-1.0, 1.3], belt: 1.4, sill: 0.6, prof: [[-2, 1], [2, 1]], glass: [], kit: 'work', rim: 'tractor', head: 'round', grille: 'slat', tail: 'round', special: 'loader', tw: 0.34 },
   moto: { L: 2.1, W: 0.72, H: 1.35, wr: 0.32, ax: [-0.68, 0.68], belt: 0.5, sill: 0.2, prof: [[-1, 0.4], [1, 0.4]], glass: [], kit: 'plain', rim: 'steel', head: 'round', grille: 'none', tail: 'round', special: 'moto', tw: 0.1 },
+  quad: { L: 2.0, W: 1.15, H: 1.2, wr: 0.3, wrR: 0.3, ax: [-0.62, 0.62], belt: 0.45, sill: 0.15, prof: [[-1, 0.35], [1, 0.35]], glass: [], kit: 'plain', rim: 'steel', head: 'round', grille: 'none', tail: 'round', special: 'kart', tw: 0.28 },
   kart: { L: 1.9, W: 1.3, H: 1.05, wr: 0.14, wrR: 0.15, ax: [-0.55, 0.55], belt: 0.3, sill: 0.08, prof: [[-1, 0.3], [1, 0.3]], glass: [], kit: 'plain', rim: 'kart', head: 'round', grille: 'none', tail: 'round', special: 'kart', tw: 0.17 },
 };
 

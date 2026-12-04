@@ -53,6 +53,7 @@
 
 - Trailer (Digit8): hitch physics (swing, wag, jackknife) + towed mass; test in physics suite.
 
+- M7 quad (quad-boma, kart body with 0.3 m wheels, AWD) + pedal bike (bike-pedal, moto body, weak engine) added to cars.ts. Verified: select + ride (HUD 28 km/h, screenshot). Placeholder look: quad reuses kart mesh; bicycle reuses motorbike mesh (no pedals/rider). rideall.js position readout is stale after chooseCar (veh ref), use HUD/screenshot.
 - M6 overtaking: traffic stuck >3 s behind a car <80% of its cruise speed on a road >=5.5 m wide pulls out 3.1 m, passes if no oncoming/crossing car (laneClear), tucks back in. Tested scripts/shots/overtake.js (forced pair: out, pass, return). Lane changes for turns/junction lanes still not done.
 - M8 Act IV (5 missions: scout, heist1 Night Shift, courier2, dive, finale2) added in missions.ts. Tested: places resolve, scout starts (scripts/shots/missions4.js). Steps not played end to end; still no real heist mechanics (crew/vault).
 - M4 ragdoll-lite: knocked-down avatar tumbles while airborne/sliding, lies flat, then pushes up over last 0.7 s (on-foot.ts draw). Tested scripts/shots/ragdoll.js (get-up pitch 1.57->0). Not a joint ragdoll; peds are not ragdolled yet.
