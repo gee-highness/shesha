@@ -95,6 +95,41 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'goto', text: 'Take off and fly over Matsapha', at: 'matsapha', r: 400, mode: 'plane', t: 600 },
       { kind: 'goto', text: 'Fly back over the airport', at: 'airport', r: 250, mode: 'plane', t: 600 },
     ] },
+  // ---- Act IV: crews, heists and long hauls
+  { id: 'scout', name: 'Case the Warehouse', giver: 'Zodwa', start: 'matsapha', reward: 1500, after: 'sky',
+    brief: 'A job is coming at Matsapha. Walk the ground on foot, then bring the car round.',
+    steps: [
+      { kind: 'goto', text: 'Scout the warehouse yard on foot', at: 'matsapha', r: 40, onFoot: true, t: 300 },
+      { kind: 'goto', text: 'Meet Zodwa at Kwaluseni', at: 'kwaluseni', r: 40, inCar: true, t: 300 },
+    ] },
+  { id: 'heist1', name: 'Night Shift', giver: 'Zodwa', start: 'kwaluseni', reward: 4500, after: 'scout',
+    brief: 'Steal a fast getaway car, hit the yard and make the heat go away.',
+    steps: [
+      { kind: 'carjack', text: 'Steal a getaway car', t: 240 },
+      { kind: 'goto', text: 'Reach the warehouse yard', at: 'matsapha', r: 35, inCar: true, t: 240 },
+      { kind: 'wanted', text: 'Make some noise: get 2 stars', n: 2, t: 240 },
+      { kind: 'speed', text: 'Floor it: 120 km/h', kmh: 120, t: 120 },
+      { kind: 'clear', text: 'Lose the police', t: 300 },
+      { kind: 'goto', text: 'Stash the car in Manzini', at: 'manzini', r: 35, inCar: true, t: 300 },
+    ] },
+  { id: 'courier2', name: 'Cross-Country', giver: 'Bab\' Dlamini', start: 'manzini', reward: 2400, after: 'heist1',
+    brief: 'A parcel for Moneni, then another for the airport. No stops, no stars.',
+    steps: [
+      { kind: 'goto', text: 'Deliver to Moneni', at: 'moneni', r: 40, inCar: true, t: 420 },
+      { kind: 'goto', text: 'Deliver to the airport', at: 'airport', r: 40, inCar: true, t: 480 },
+    ] },
+  { id: 'dive', name: 'Lake Crossing', giver: 'Gogo Dube', start: 'moneni', reward: 1900, after: 'courier2',
+    brief: 'Take the boat out, open her up, then drop on the shore on foot.',
+    steps: [
+      { kind: 'goto', text: 'Launch the boat (9) and reach the dam', at: [3636, -255], r: 60, mode: 'boat', t: 600 },
+      { kind: 'speed', text: 'Hit 70 km/h', kmh: 70, t: 120 },
+    ] },
+  { id: 'finale2', name: 'Last Delivery', giver: 'Bab\' Dlamini', start: 'manzini', reward: 9000, after: 'dive',
+    brief: 'One more run, from the sky to the street. Do it clean.',
+    steps: [
+      { kind: 'goto', text: 'Fly over Matsapha', at: 'matsapha', r: 400, mode: 'plane', t: 600 },
+      { kind: 'goto', text: 'Land and drive to Manzini', at: 'manzini', r: 40, inCar: true, t: 900 },
+    ] },
 ];
 
 export interface MissionCtx { x: number; z: number; speed: number; mode: 'car' | 'plane' | 'boat'; onFoot: boolean; stars: number; hijacks: number; place: (k: string) => [number, number] | null }
