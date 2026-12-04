@@ -385,7 +385,7 @@ export class App implements AfterViewInit, OnDestroy {
           };
           const fp = this.foot?.active ? this.foot.pos : this.vehicle.position, w = this.hudComponent?.wanted(), search = pol.stars > 0 && !pol.seen;
           if (!pol.stars) { if (w) this.hudComponent?.wanted.set(null); } else if (!w || w.stars !== pol.stars || w.search !== search) this.hudComponent?.wanted.set({ stars: pol.stars, search });
-          this.audioService.setSiren(pol.siren(fp.x, fp.z));
+          this.audioService.setSiren(pol.siren(fp.x, fp.z), pol.doppler(fp.x, fp.z, this.foot?.active ? this.sceneManager.footVel.x : this.vehicle.velocity.x, this.foot?.active ? this.sceneManager.footVel.z : this.vehicle.velocity.z));
         }
       }
       { const h = Math.round(this.sceneManager.damage.health), hh = this.hudComponent; if (hh && hh.carHealth() !== h) hh.carHealth.set(h); }

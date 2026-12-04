@@ -210,6 +210,14 @@ export class Police {
   siren(x: number, z: number): number { if (!this.stars) return 0; let n = 1e9; for (const u of this.units) if (u.active && u.stun < 1e8) n = Math.min(n, Math.hypot(u.x - x, u.z - z)); return Math.max(0, 1 - n / 260); }
   /** Positions of units with their lights on (chasing). */
   sirenPositions(): { x: number; z: number }[] { return this.stars ? this.units.filter((u) => u.active && u.stun < 1e8).map((u) => ({ x: u.x, z: u.z })) : []; }
+  /** Doppler pitch ratio of the nearest siren for a listener at (x, z) moving at (vx, vz). */
+  doppler(x: number, z: number, vx: number, vz: number): number {
+    let best: Unit | null = null, bd = 1e9; for (const u of this.units) if (u.active && u.stun < 1e8) { const d = Math.hypot(u.x - x, u.z - z); if (d < bd) { bd = d; best = u; } }
+    if (!best || bd < 1) return 1;
+    const nx = (best.x - x) / bd, nz = (best.z - z) / bd;   // listener -> source
+    const vsA = -(best.speed * (Math.sin(best.yaw) * nx + Math.cos(best.yaw) * nz)), vlT = vx * nx + vz * nz;   // source approaching speed, listener speed toward source
+    return Math.max(0.8, Math.min(1.25, (343 + vlT) / (343 - vsA)));
+  }
   /** Live (not wrecked) units, for aim lock-on. */
   targets(): { x: number; z: number }[] { return this.units.filter((u) => u.active && u.stun < 1e8).map((u) => ({ x: u.x, z: u.z })); }
   get activeUnits(): number { return this.units.filter((u) => u.active).length; }

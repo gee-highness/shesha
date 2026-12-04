@@ -57,6 +57,7 @@
 10b. M6: ambulances, fire trucks and refuse lorries now drive in traffic.
 10c. M4: stolen cars now keep their body model (catalogue match by generated kind).
 10d. M12 accessibility: text size, high contrast, colour-vision filter, reduce camera motion (Help screen, F1).
+10e. M10: siren doppler (nearest unit closing speed shifts pitch).
 11. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes
