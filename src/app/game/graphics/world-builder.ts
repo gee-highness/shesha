@@ -864,6 +864,20 @@ export class WorldBuilder {
   }
 
   private waters: { c: [number, number][]; y: number; x0: number; z0: number; x1: number; z1: number }[] = [];
+  /** Nearest open water to (x, z) within maxD metres: a point at least 'margin' m inside a lake / river, or null. */
+  public nearestWater(x: number, z: number, maxD: number, margin = 6): { x: number; z: number; y: number } | null {
+    let best: { x: number; z: number; y: number } | null = null, bd = maxD;
+    for (const w of this.waters) {
+      if (x < w.x0 - maxD || x > w.x1 + maxD || z < w.z0 - maxD || z > w.z1 + maxD) continue;
+      const nx = Math.max(6, Math.min(40, Math.round((w.x1 - w.x0) / 15))), nz = Math.max(6, Math.min(40, Math.round((w.z1 - w.z0) / 15)));
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+        const px = w.x0 + ((w.x1 - w.x0) * i) / nx, pz = w.z0 + ((w.z1 - w.z0) * j) / nz, d = Math.hypot(px - x, pz - z); if (d >= bd) continue;
+        const y = this.waterAt(px, pz); if (y === null) continue;
+        if ([[margin, 0], [-margin, 0], [0, margin], [0, -margin]].every(([ox, oz]) => this.waterAt(px + ox, pz + oz) !== null)) { bd = d; best = { x: px, z: pz, y }; }
+      }
+    }
+    return best;
+  }
   /** Water surface height at (x, z) if it lies inside a lake / river polygon, else null. */
   public waterAt(x: number, z: number): number | null {
     let best: number | null = null;

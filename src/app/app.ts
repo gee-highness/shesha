@@ -36,6 +36,7 @@ import { OnFoot } from './game/on-foot';
 import { Missions } from './game/missions';
 import { Arsenal, WEAPONS } from './game/weapons';
 import { Plane } from './game/plane';
+import { Boat } from './game/boat';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -206,7 +207,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        plane: () => this.plane, chooseCar: (id: string) => { const d = CAR_CATALOG.find((c) => c.id === id); if (d) this.onChooseCar(d); return !!d; }, foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        plane: () => this.plane, boat: () => this.boat, chooseCar: (id: string) => { const d = CAR_CATALOG.find((c) => c.id === id); if (d) this.onChooseCar(d); return !!d; }, foot: () => this.foot, radio: this.radio, damage: this.sceneManager.damage, crash: (v: number) => this.crashDamage(new THREE.Vector3(0, 0, v), v), arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -552,6 +553,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.vehicle.tuning = this.tuningService.tuning();
 
     if (this.plane?.active) { this.flightStep(dt, pad); return; }
+    if (this.boat?.active) { this.boatStep(dt, pad); return; }
     // Query Ground Height & Normals from WorldBuilder
     const pp = this.vehicle.position, prev = { x: pp.x, y: pp.y, z: pp.z };
     this.vehicle.updatePhysics(dt, (x, z, y) => {
@@ -643,6 +645,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyY') { try { localStorage.setItem('shesha.style', localStorage.getItem('shesha.style') === '1' ? '0' : '1'); } catch { /* ignore */ } location.reload(); return; }
     if (event.code === 'KeyF') { this.hudComponent?.showFps.update((v) => !v); return; }
     if (event.code === 'Digit0') { this.toggleFlight(); return; }
+    if (event.code === 'Digit9' && !this.foot?.active) { this.toggleBoat(); return; }
     if (event.code === 'Tab' && this.foot?.active && this.arsenal) { event.preventDefault(); if (!this.hudComponent.wheel()) this.openWheel(); return; }
     if (event.code === 'KeyQ') { this.settings.cycleQuality(); return; }
     if (event.code === 'KeyG') { this.envService.cycleWeather(); return; }
@@ -776,6 +779,29 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   /** Fire the pistol along the camera's view (on foot; ~3 rounds a second). */
+  public boat: Boat | null = null;
+  /** Digit9: launch a speedboat on open water within 220 m of the parked car; again near the shore to beach it and get the car back. */
+  private toggleBoat(): void {
+    const wb = this.sceneManager.worldBuilder; if (!wb.ready || this.foot?.active || this.plane?.active) return;
+    this.boat ??= new Boat(this.sceneManager.scene);
+    const bt = this.boat, v = this.vehicle;
+    if (bt.active) {
+      if (bt.speed > 4) { this.raceSvc.flash('Slow down to leave the boat.', 1500); return; }
+      const r = wb.nearestRoadSegment(bt.pos.x, bt.pos.z, 120); if (!r) { this.raceSvc.flash('No road nearby: sail closer to the shore.', 2500); return; }
+      bt.stop(); v.position.set(r.px, wb.groundHeightAt(r.px, r.pz) + 1, r.pz); v.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(r.tx, r.tz)); v.velocity.set(0, 0, 0); v.angularVelocity.set(0, 0, 0);
+      this.sceneManager.vehicleMeshGroup.visible = true; this.hudComponent?.flight.set(null); this.raceSvc.flash('Ashore.', 1500); return;
+    }
+    if (v.velocity.length() > 5) { this.raceSvc.flash('Park the car first.', 1500); return; }
+    const w = wb.nearestWater(v.position.x, v.position.z, 220); if (!w) { this.raceSvc.flash('Boat: no open water within 220 m.', 2500); return; }
+    bt.start(w.x, w.y, w.z, Math.atan2(w.x - v.position.x, w.z - v.position.z)); this.raceSvc.flash('W/S throttle · A/D steer · 9 to go ashore', 4000);
+  }
+  private boatStep(dt: number, pad: { steer: number; throttle: number; brake: number; connected: boolean }): void {
+    const bt = this.boat!, wb = this.sceneManager.worldBuilder, v = this.vehicle;
+    bt.step(dt, { throttleUp: (this.keyThrottle ? 1 : 0) - (this.keyBrake ? 1 : 0) + (pad.connected ? pad.throttle - pad.brake : 0), steer: (this.keySteerRight ? 1 : 0) - (this.keySteerLeft ? 1 : 0) + (pad.connected ? pad.steer : 0) }, (x, z) => wb.waterAt(x, z));
+    v.position.copy(bt.pos); bt.orient(v.quaternion); v.velocity.set(Math.sin(bt.yaw) * bt.speed, 0, Math.cos(bt.yaw) * bt.speed); v.angularVelocity.set(0, 0, 0);
+    this.sceneManager.vehicleMeshGroup.visible = false;
+    this.hudComponent?.flight.set({ spd: Math.round(bt.speed * 3.6), alt: 0, thr: Math.round(bt.throttle * 100) });
+  }
   public plane: Plane | null = null;
   /** Digit0: take off from the airport in a light aircraft (within 250 m of it, parked); again on the ground to land and get your car back. */
   private toggleFlight(): void {
