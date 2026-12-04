@@ -369,7 +369,7 @@ export class App implements AfterViewInit, OnDestroy {
       this.drive.impact.update((v) => (v > 0.01 ? v * Math.exp(-3.2 * frameDelta) : 0));
       if (this.foot?.active) {
         this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw();
-        if (this.foot.wasted) { this.missions?.fail('Wasted.'); const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
+        if (this.foot.wasted) { this.missions?.fail('Wasted.'); const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.respawnAt('manzini'); this.toggleFoot(true); }
         const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina), ar = this.arsenal, wn = ar.def.melee ? ar.def.name : `${ar.def.name} ${ar.slot.mag}/${ar.slot.res}${ar.reloadT > 0 ? ' ⟳' : ''}`;
         if (!hf || hf.health !== fh || hf.stamina !== fs || hf.weapon !== wn) this.hudComponent?.foot.set({ health: fh, stamina: fs, weapon: wn });
         this.sceneManager.cameraRig.body = this.foot.crouching ? { L: 0.6, W: 0.5, H: 1.2 } : { L: 0.6, W: 0.5, H: 1.75 };
@@ -379,7 +379,7 @@ export class App implements AfterViewInit, OnDestroy {
           if (!this.sceneManager.onRoadKill) this.sceneManager.onRoadKill = () => { this.progress.count('animals-killed'); this.sceneManager.reportCrime('runover'); };
           if (!pol.onShot) pol.onShot = (dmg) => { this.audioService.playShot(25); if (dmg > 0 && this.foot?.active) { this.foot.hurt(dmg); this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.2); this.hapticsService.triggerImpulse('collision', 0.4, 0.5, 90); } else if (dmg > 0) this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.15); };
           if (!pol.onEvent) pol.onEvent = (e, n) => {
-            if (e === 'busted') { this.missions?.fail('Busted.'); const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); if (this.foot?.active) this.toggleFoot(true); }
+            if (e === 'busted') { this.missions?.fail('Busted.'); const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); this.respawnAt('fairview'); if (this.foot?.active) this.toggleFoot(true); }
             else if (e === 'escaped') this.raceSvc.flash('You lost the police.', 2000);
             else if (e === 'stars') this.raceSvc.flash(`Wanted: ${'★'.repeat(n)}`, 1200);
           };
@@ -835,6 +835,11 @@ export class App implements AfterViewInit, OnDestroy {
     if (g.hour !== null) this.envService.setTimeOfDay(g.hour);
   }
   public loadSlot(i: number): void { const g = this.progress.load(i); if (!g) return; this.missions?.fail('Loaded a save.'); this.sceneManager.police?.clear(); this.restore(g); this.showPhone.set(false); this.raceSvc.flash(i ? `Loaded slot ${i}` : 'Loaded autosave', 1500); }
+  /** Hospital (WASTED) / police station (BUSTED) respawn: put the car on the road beside the named place. */
+  private respawnAt(place: string): void {
+    const wb = this.sceneManager.worldBuilder, p = wb.meta.snaps?.[place]; if (!p) return; const r = wb.nearestRoadSegment(p[0], p[1], 60); if (!r) return;
+    this.vehicle.position.set(r.px, wb.groundHeightAt(r.px, r.pz) + 1, r.pz); this.vehicle.velocity.set(0, 0, 0); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(r.tx, r.tz));
+  }
   public phoneGps(k: string): void {
     const wb = this.sceneManager.worldBuilder, snaps = wb.meta.snaps ?? {};
     const m = k.startsWith('@') ? null : this.missions?.available().find((q) => q.id === k);

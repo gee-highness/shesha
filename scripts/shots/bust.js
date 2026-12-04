@@ -8,4 +8,4 @@ await p.evaluate(() => { const s = window.__shesha, f = s.foot(), po = s.police(
 for (let i = 0; i < 140; i++) { await p.waitForTimeout(500);
   const r = await p.evaluate(() => { const s = window.__shesha, f = s.foot(), po = s.police(), u = po.units.find(u => u.active); if (u && !window._placed) { window._placed = 1; u.x = f.pos.x + 40; u.z = f.pos.z; u.pts = []; } return u ? { d: Math.round(Math.hypot(u.x - f.pos.x, u.z - f.pos.z)), sp: +u.speed.toFixed(1), bustT: +po.bustT.toFixed(1), stars: po.stars, busted: po.busted, cash: s.progress.cash(), foot: f.active } : { stars: po.stars, busted: po.busted }; });
   if (i % 4 === 0 || r.busted) console.log(JSON.stringify(r)); if (r.busted) break; }
-await p.screenshot({path: 'process.argv[2] || "/tmp/bust.png"'}); await b.close(); })();
+await p.screenshot({path: process.argv[2] || '/tmp/bust.png'}); await b.close(); })();
