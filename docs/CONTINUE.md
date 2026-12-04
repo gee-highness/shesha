@@ -47,13 +47,14 @@
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
-3. M2 rest: road wear/decals, rocks, more vegetation species, KTX2 PBR sets.
+3. M2 rest: rocks, more vegetation species, KTX2 PBR sets. (Road wear done: world-space patches/cracks/oil on asphalt via `userData.wear`.)
 4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation; carjack keeps the stolen car's model (M7).
 5. M5 v3: weapon wheel UI, aim mode + lock-on, cover, roadblocks, helicopter at 4+, police-station / hospital respawn points.
 6. M8 v2: more Act I-III missions (40-60), cutscene camera tracks, save-slot UI (slots 1-2 exist in the service), checkpoints.
 7. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 
 ## Notes
+- M3 v1 street clutter ~8-9 props/100 m verified; 8-min soak: 0 errors, heap stable.
 - Downed people draw as the simple figure (V-Me avatar returns when upright); avatar ragdoll pose = later polish. Traffic knocks people down but feels no impulse.
 - Local test builds 404 on `/sw.js`: generated only at release by `scripts/gen-sw.mjs` (not a bug).
 - Headless (swiftshader) runs at a few fps: compare states, not timings. Debug: `__shesha.exposure()` → [current, target].

@@ -54,6 +54,14 @@ const FRAG = /* glsl */ `
     reflectedLight.directDiffuse += diffuseColor.rgb * lampAcc * uLampOn * 2.0;
   }`;
 
+/** Road wear: repaired patches, hairline cracks, oil stains and aggregate variation, in world space (only for materials flagged `userData.wear`). */
+const WEAR = `{
+  vec2 wp = vLW.xz; float wv = wNoise(wp * 0.35) * 0.6 + wNoise(wp * 1.7) * 0.4;
+  float wPatch = smoothstep(0.64, 0.7, wNoise(wp * 0.07 + 3.0)), wCr = abs(wNoise(wp * 2.3) - 0.5), wCrack = (1.0 - smoothstep(0.0, 0.02, wCr)) * smoothstep(0.35, 0.6, wNoise(wp * 0.21));
+  float wOil = smoothstep(0.7, 0.79, wNoise(wp * 0.9 + 13.0)) * smoothstep(0.4, 0.6, wNoise(wp * 0.05));
+  diffuseColor.rgb *= (0.9 + 0.2 * wv) * (1.0 - 0.22 * wPatch) * (1.0 - 0.55 * wCrack) * (1.0 - 0.38 * wOil);
+}`;
+
 /** Make a standard material receive the emitters. Safe to call on materials that already patch their shader. */
 export function addLampLight(m: THREE.Material): void {
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey, prevSrc = String(prev);
@@ -62,7 +70,8 @@ export function addLampLight(m: THREE.Material): void {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vLW; varying vec3 vLN;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${DECL}`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAG}`)
+      .replace('#include <color_fragment>', m.userData['wear'] ? `#include <color_fragment>\n${WEAR}` : '#include <color_fragment>')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${WET}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RIPPLE}`);
   };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : prevSrc) + '|lamp3';
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : prevSrc) + '|lamp3' + (m.userData['wear'] ? 'w' : '');
 }

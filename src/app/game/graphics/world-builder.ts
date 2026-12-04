@@ -781,6 +781,7 @@ export class WorldBuilder {
 
   private buildRoads(scene: THREE.Scene): void {
     const asph = this.pbr('asphalt_02', 5, 0.88), dirt = this.pbr('gravel_road', 4, 0.95);
+    asph.userData['wear'] = true; dirt.userData['wear'] = true;
     for (const m of [asph, dirt]) {
       m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
     }
