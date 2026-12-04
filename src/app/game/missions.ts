@@ -130,6 +130,20 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'goto', text: 'Fly over Matsapha', at: 'matsapha', r: 400, mode: 'plane', t: 600 },
       { kind: 'goto', text: 'Land and drive to Manzini', at: 'manzini', r: 40, inCar: true, t: 900 },
     ] },
+  // ---- Act V: the MR3 corridor (Lobamba, Ezulwini, Malkerns)
+  { id: 'valley', name: 'Valley Run', giver: 'Bab\' Dlamini', start: 'manzini', reward: 2800, after: 'finale2',
+    brief: 'A client at the Ezulwini craft market wants a delivery before lunch. Take the MR3 west past Lobamba, drop it off and come home. It is a long road: keep to the speed limit and keep the heat off.',
+    steps: [
+      { kind: 'goto', text: 'Drive west to Lobamba', at: 'lobamba', r: 50, inCar: true, t: 900 },
+      { kind: 'goto', text: 'Deliver to Ezulwini', at: 'ezulwini', r: 50, inCar: true, t: 600 },
+      { kind: 'goto', text: 'Back to Manzini', at: 'manzini', r: 40, inCar: true, t: 1500 },
+    ] },
+  { id: 'pine', name: 'Pineapple Express', giver: 'Gogo Dube', start: 'malkerns', reward: 3200, after: 'valley',
+    brief: 'Pineapple crates from Malkerns have to reach Matsapha before the factory shuts. Hit 100 km/h on the open road and stay ahead of the clock.',
+    steps: [
+      { kind: 'speed', text: 'Get up to 100 km/h', kmh: 100, t: 240 },
+      { kind: 'goto', text: 'Deliver to Matsapha', at: 'matsapha', r: 45, inCar: true, t: 900 },
+    ] },
 ];
 
 export interface MissionCtx { x: number; z: number; speed: number; mode: 'car' | 'plane' | 'boat'; onFoot: boolean; stars: number; hijacks: number; place: (k: string) => [number, number] | null }

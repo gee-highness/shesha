@@ -53,6 +53,7 @@
 
 - Trailer (Digit8): hitch physics (swing, wag, jackknife) + towed mass; test in physics suite.
 
+- MAP EXTENDED west to Lobamba/Ezulwini/Malkerns (bounds x -24000..6500, z -12500..5500; was 17x12 km, now 30.5x18 km) by changing the 4 script bounds and rebuilding from data/ (README has the chain). Tested scripts/shots/west.js: roads, buildings, terrain, minimap OK at all 3 towns; physics suite and Act IV start still pass. Not done: Ezulwini landmarks/resorts, Mbabane (further NW, still out), traffic/ped density tuning out there, perf not measured on a real GPU. Act V missions (valley, pine) added, untested end to end.
 - M7 quad (quad-boma, kart body with 0.3 m wheels, AWD) + pedal bike (bike-pedal, moto body, weak engine) added to cars.ts. Verified: select + ride (HUD 28 km/h, screenshot). Placeholder look: quad reuses kart mesh; bicycle reuses motorbike mesh (no pedals/rider). rideall.js position readout is stale after chooseCar (veh ref), use HUD/screenshot.
 - M6 overtaking: traffic stuck >3 s behind a car <80% of its cruise speed on a road >=5.5 m wide pulls out 3.1 m, passes if no oncoming/crossing car (laneClear), tucks back in. Tested scripts/shots/overtake.js (forced pair: out, pass, return). Lane changes for turns/junction lanes still not done.
 - M8 Act IV (5 missions: scout, heist1 Night Shift, courier2, dive, finale2) added in missions.ts. Tested: places resolve, scout starts (scripts/shots/missions4.js). Steps not played end to end; still no real heist mechanics (crew/vault).

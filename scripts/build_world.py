@@ -13,7 +13,7 @@ dir3 = sys.argv[5] if len(sys.argv) > 5 else None   # optional third fetch (fetc
 os.makedirs(out, exist_ok=True)
 LAT0, LON0 = -26.4966, 31.3826
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110574.0
-X0, X1, Z0, Z1 = -10500, 6500, -6500, 5500   # Manzini + Matsapha + outskirts (17 x 12 km)
+X0, X1, Z0, Z1 = -24000, 6500, -12500, 5500   # Manzini + Matsapha + MR3 corridor to Ezulwini and Malkerns (30.5 x 18 km)
 PX = 10  # ground raster cell, metres
 random.seed(7)
 
@@ -668,7 +668,7 @@ for cid, per_m2 in ((5, 1 / 350), (8, 1 / 1100), (1, 1 / 3200), (2, 1 / 6000), (
     keep = np.random.default_rng(cid).random(len(xs)) < prob
     for xi, yi in zip(xs[keep], ys[keep]):
         trees.append((X0 + (xi + random.random()) * PX, Z0 + (yi + random.random()) * PX, cid))
-random.shuffle(trees); trees = trees[:90000]
+random.shuffle(trees); trees = trees[:140000]
 open(f"{out}/trees.bin", "wb").write(b"".join(struct.pack("<ffB", x, z, c) for x, z, c in trees))
 print("trees", len(trees))
 
@@ -712,7 +712,8 @@ for r in roads:
             if dx > 0 and (best is None or d < best[0]) and math.hypot(dx, dz) > 4: best = (d, p[i] / 10, p[i + 1] / 10, dx, dz)
 spawn = {"x": best[1], "z": best[2], "yaw": math.atan2(best[3], best[4])}
 want = {"manzini": (-26.4966, 31.3826), "matsapha": (-26.4945, 31.3084), "fairview": (-26.478, 31.376), "ngwane_park": (-26.5228, 31.373),
-        "kwaluseni": (-26.482, 31.297), "airport": (-26.529, 31.3075), "moneni": (-26.505, 31.41)}
+        "kwaluseni": (-26.482, 31.297), "airport": (-26.529, 31.3075), "moneni": (-26.505, 31.41),
+        "malkerns": (-26.5319, 31.189), "ezulwini": (-26.4018, 31.1783), "lobamba": (-26.4463, 31.2084)}
 snaps = {k: snap(*P(*v)) for k, v in want.items()}
 _ortho = {"ortho": {"bounds": OB}} if ORTHO is not None and os.path.exists(f"{out}/ortho.jpg") else {}
 meta = {**_ortho, "lat0": LAT0, "lon0": LON0, "bounds": [X0, X1, Z0, Z1], "px": PX, "gw": W, "gh": H,

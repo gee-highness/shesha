@@ -12,7 +12,7 @@ URL = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/36/
 if not os.path.exists(TIF): os.makedirs(os.path.dirname(TIF), exist_ok=True); urllib.request.urlretrieve(URL, TIF)
 LAT0, LON0 = -26.4966, 31.3826
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110574.0
-X0, X1, Z0, Z1 = -10500, 6500, -6500, 5500; PX = 10
+X0, X1, Z0, Z1 = -24000, 6500, -12500, 5500; PX = 10
 E0, N0, RES = 300000.0, 7100020.0, 10.0          # UTM 36S upper-left corner of tile 36JUR
 def utm36s(lat, lon):                             # WGS84 transverse Mercator, central meridian 33 E
     a, f, k0 = 6378137.0, 1 / 298.257223563, 0.9996; e2 = f * (2 - f); ep2 = e2 / (1 - e2)

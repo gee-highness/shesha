@@ -1051,7 +1051,7 @@ export class WorldBuilder {
         const tx = (bx - ax) / L, tz = (bz - az) / L;
         for (let s = (50 - acc) % 50; s < L; s += 50) {
           const x = ax + tx * s, z = az + tz * s;
-          if (Math.hypot(x, z) > 6500) continue;
+          { const bb = this.meta.bounds; if (x < bb[0] || x > bb[1] || z < bb[2] || z > bb[3]) continue; }
           if (real.length && real.some((r) => Math.abs(r.x - x) < 22 && Math.abs(r.z - z) < 22)) continue;
           const side = w.o ? 1 : (Math.floor(x / 50 + z / 50) % 2 ? 1 : -1);
           const nx = -tz * side, nz = tx * side, off = w.w / 2 + 1.4;
