@@ -29,7 +29,40 @@ export class Police {
   private lastKnown = { x: 0, z: 0 }; private lastCrime: Partial<Record<Crime, number>> = {};
   private red = new THREE.MeshBasicMaterial({ color: 0xff2020 }); private blue = new THREE.MeshBasicMaterial({ color: 0x2050ff }); private off = new THREE.MeshBasicMaterial({ color: 0x222222 });
 
+  /** Police helicopter (4+ stars): circles the player, sweeps a searchlight, and keeps the player 'seen' within 160 m. */
+  private heli = new THREE.Group(); private rotor = new THREE.Group(); private hx = 0; private hz = 0; private hAng = 0; private heliOn = false; private heliSees = false;
+  get helicopter(): boolean { return this.heliOn; }
+  private buildHeli(): void {
+    const dark = new THREE.MeshStandardMaterial({ color: 0x20262e, roughness: 0.6 }), white = new THREE.MeshStandardMaterial({ color: 0xe8ecf0, roughness: 0.5 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.9, 5), white); body.position.y = 0; this.heli.add(body);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.2, 1.6), new THREE.MeshStandardMaterial({ color: 0x4a6a88, roughness: 0.2, metalness: 0.4 })); glass.position.set(0, 0.2, 2.4); this.heli.add(glass);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 5.5), dark); tail.position.set(0, 0.3, -5); this.heli.add(tail);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 0.9), dark); fin.position.set(0, 1.0, -7.4); this.heli.add(fin);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.6, 6), dark); mast.position.y = 1.2; this.heli.add(mast);
+    for (const r of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(11, 0.05, 0.28), dark); b.rotation.y = r; this.rotor.add(b); }
+    this.rotor.position.y = 1.55; this.heli.add(this.rotor);
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(9, 1, 20, 1, true).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ color: 0xfff2c0, transparent: true, opacity: 0.16, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    beam.name = 'beam'; beam.position.y = -0.8; this.heli.add(beam);
+    this.heli.visible = false; this.scene.add(this.heli);
+  }
+  private flyHeli(dt: number, t: Target): void {
+    const want = this.stars >= 4;
+    if (want && !this.heliOn) { this.heliOn = true; this.hAng = Math.random() * 6.28; this.hx = t.x + Math.cos(this.hAng) * 400; this.hz = t.z + Math.sin(this.hAng) * 400; this.heli.visible = true; }
+    if (!want && this.heliOn) { this.hx += 40 * dt; this.hz += 40 * dt; if (Math.hypot(this.hx - t.x, this.hz - t.z) > 500) { this.heliOn = false; this.heli.visible = false; } }
+    if (!this.heliOn) return;
+    this.hAng += dt * 0.35; const tx = want ? t.x + Math.cos(this.hAng) * 55 : this.hx, tz = want ? t.z + Math.sin(this.hAng) * 55 : this.hz;
+    const dx = tx - this.hx, dz = tz - this.hz, d = Math.hypot(dx, dz) || 1, sp = Math.min(45, d * 1.2) * (want ? 1 : 0); this.hx += (dx / d) * sp * dt; this.hz += (dz / d) * sp * dt;
+    const gy = this.world.groundHeightAt(this.hx, this.hz, undefined), alt = gy + 55; this.heli.position.set(this.hx, alt, this.hz);
+    this.heli.rotation.y = Math.atan2(dx, dz); this.rotor.rotation.y += dt * 40;
+    const beam = this.heli.getObjectByName('beam')!, ty = this.world.groundHeightAt(t.x, t.z, undefined);
+    const h = alt - 0.8 - ty; beam.scale.set(1, Math.max(5, h), 1);
+    this.heli.updateMatrixWorld(); const loc = new THREE.Vector3(t.x, ty, t.z); this.heli.worldToLocal(loc);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), loc.sub(beam.position).normalize());
+    if (want && Math.hypot(this.hx - t.x, this.hz - t.z) < 160) this.heliSees = true;
+  }
+
   constructor(private scene: THREE.Scene, private world: WorldBuilder, private graph: () => RoadGraph | undefined) {
+    this.buildHeli();
     for (let i = 0; i < MAX_UNITS; i++) {
       const obj = makeCar('police', [0.96, 0.96, 0.95]); obj.visible = false; scene.add(obj);
       const size = (obj.userData['size'] as { L: number; W: number; H?: number } | undefined) ?? { L: 4.6, W: 1.8 };
@@ -51,18 +84,18 @@ export class Police {
     if (this.stars !== before) this.onEvent?.('stars', this.stars);
   }
 
-  clear(): void { this.stars = 0; this.lost = 0; this.bustT = 0; for (const u of this.units) { u.active = false; u.obj.visible = false; } }
+  clear(): void { this.heliOn = false; this.heli.visible = false; this.stars = 0; this.lost = 0; this.bustT = 0; for (const u of this.units) { u.active = false; u.obj.visible = false; } }
 
   /** How long out of sight clears a star. */
   private get escapeTime(): number { return 10 + this.stars * 4; }
   private get searchR(): number { return 70 + this.stars * 25; }
 
   update(dt: number, t: Target): void {
-    this.flash += dt;
+    this.flash += dt; this.heliSees = false; this.flyHeli(dt, t);
     if (this.stars <= 0) { for (const u of this.units) if (u.active && Math.hypot(u.x - t.x, u.z - t.z) > 250) { u.active = false; u.obj.visible = false; } this.drive(dt, t, false); return; }
     // search: is the player seen by any unit?
     let nearest = 1e9; for (const u of this.units) if (u.active && u.stun <= 0) nearest = Math.min(nearest, Math.hypot(u.x - t.x, u.z - t.z));
-    this.seen = nearest < this.searchR;
+    this.seen = nearest < this.searchR || this.heliSees;
     if (this.seen) { this.lost = 0; this.lastKnown = { x: t.x, z: t.z }; }
     else {
       this.lost += dt;
