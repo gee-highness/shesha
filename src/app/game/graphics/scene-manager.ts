@@ -15,6 +15,7 @@ import { Police, type Crime } from './police';
 import { Wildlife } from './wildlife';
 import { CarDamage } from './car-damage';
 import { Clutter } from './clutter';
+import { Landmarks } from './landmarks';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -123,7 +124,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); });
+    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); new Landmarks(this.scene, this.worldBuilder); });
   }
 
   private detectSoftwareGl(): void {
