@@ -14,6 +14,7 @@ import { Grass } from './grass';
 import { Police, type Crime } from './police';
 import { Wildlife } from './wildlife';
 import { CarDamage } from './car-damage';
+import { Clutter } from './clutter';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -70,6 +71,7 @@ export class SceneManager {
   public police?: Police;
   public wildlife?: Wildlife;
   public damage = new CarDamage();
+  private clutter?: Clutter;
   private smokeT = 0;
   public onRoadKill?: () => void;
   /** Carjack the nearest traffic car (see RoadTraffic.take). */
@@ -121,7 +123,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); });
+    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); });
   }
 
   private detectSoftwareGl(): void {
@@ -352,6 +354,7 @@ export class SceneManager {
     }
     (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['peds'] = () => this.pedestrians?.debug();
     this.playerPos.copy(vehicle.position);
+    if (this.clutter) { this.clutter.update(fp.x, fp.z); (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!['clutter'] = () => this.clutter?.density(); }
     if (this.wildlife) {
       const cfg = vehicle.config, fq2 = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), onF = !!this.focus;
       const mine: CarBody[] = onF ? [] : [{ id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq2.x, fq2.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: 0, mass: cfg.massKg }];
