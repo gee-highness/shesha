@@ -7,7 +7,7 @@ import { makeCar } from './car-gen';
 export type Crime = 'carjack' | 'runover' | 'shots' | 'shot-person' | 'ram-police' | 'shot-police';
 const CRIME_STARS: Record<Crime, number> = { carjack: 1, runover: 1, shots: 1, 'shot-person': 2, 'ram-police': 1, 'shot-police': 3 };
 
-interface Unit { obj: THREE.Group; bar: THREE.Mesh[]; x: number; y: number; z: number; yaw: number; speed: number; pts: number[]; i: number; repath: number; stun: number; active: boolean; hp: number; stuck: number; sx: number; sz: number }
+interface Unit { obj: THREE.Group; bar: THREE.Mesh[]; x: number; y: number; z: number; yaw: number; speed: number; pts: number[]; i: number; repath: number; stun: number; active: boolean; hp: number; fireT: number; stuck: number; sx: number; sz: number }
 export interface Target { x: number; z: number; vx: number; vz: number; onFoot: boolean }
 
 const MAX_UNITS = 6, VMAX = [0, 16, 22, 27, 31, 35];
@@ -23,6 +23,8 @@ const MAX_UNITS = 6, VMAX = [0, 16, 22, 27, 31, 35];
 export class Police {
   stars = 0; /** seconds out of sight (search phase) */ lost = 0; seen = false; busted = 0; bustT = 0;
   onEvent?: (e: 'stars' | 'busted' | 'escaped', n: number) => void;
+  /** Officers shooting at a player on foot (damage per hit, called by the unit that fired). */
+  onShot?: (dmg: number, x: number, z: number) => void;
   private units: Unit[] = []; private spawnT = 0; private repathK = 0; private flash = 0;
   private lastKnown = { x: 0, z: 0 }; private lastCrime: Partial<Record<Crime, number>> = {};
   private red = new THREE.MeshBasicMaterial({ color: 0xff2020 }); private blue = new THREE.MeshBasicMaterial({ color: 0x2050ff }); private off = new THREE.MeshBasicMaterial({ color: 0x222222 });
@@ -33,7 +35,7 @@ export class Police {
       const size = (obj.userData['size'] as { L: number; W: number; H?: number } | undefined) ?? { L: 4.6, W: 1.8 };
       const bar: THREE.Mesh[] = [];
       for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.22), this.off); m.position.set(s * 0.25, (size.H ?? 1.45) + 0.06, -0.1); obj.add(m); bar.push(m); }
-      this.units.push({ obj, bar, x: 0, y: 0, z: 0, yaw: 0, speed: 0, pts: [], i: 0, repath: 0, stun: 0, active: false, hp: 100, stuck: 0, sx: 0, sz: 0 });
+      this.units.push({ obj, bar, x: 0, y: 0, z: 0, yaw: 0, speed: 0, pts: [], i: 0, repath: 0, stun: 0, active: false, hp: 100, fireT: 1, stuck: 0, sx: 0, sz: 0 });
     }
   }
 
@@ -112,6 +114,8 @@ export class Police {
         while (u.i + 1 < u.pts.length / 2 && Math.hypot(u.pts[u.i * 2] - u.x, u.pts[u.i * 2 + 1] - u.z) < Math.max(12, u.speed * 0.9)) u.i++;
         ax = u.pts[u.i * 2]; az = u.pts[u.i * 2 + 1];
       } else if (chase && !t.onFoot) { ax += t.vx * 0.6; az += t.vz * 0.6; }   // lead a moving car a little (ram)
+      // from 2 stars, officers shoot at a player on foot (3+ stars: at a car too) when close and the unit is not stunned
+      if (chase && this.seen && u.stun <= 0 && this.stars >= (t.onFoot ? 2 : 3) && d < 45) { u.fireT -= dt; if (u.fireT <= 0) { u.fireT = 1.1 + Math.random() * 0.8; if (Math.random() < 0.4) this.onShot?.(t.onFoot ? 7 + this.stars : 3, u.x, u.z); else this.onShot?.(0, u.x, u.z); } }
       const want = Math.atan2(ax - u.x, az - u.z);
       let dy = want - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       const turn = Math.min(2.2, 0.4 + u.speed * 0.12);

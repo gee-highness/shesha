@@ -458,22 +458,32 @@ export class SceneManager {
    * Fire one round from (o) along the unit direction d (horizontal aim, 120 m). People drop, police units take damage, traffic cars
    * are struck (they brake). Draws a tracer and a muzzle flash. Returns what was hit.
    */
-  public fire(o: THREE.Vector3, d: THREE.Vector3): 'person' | 'police' | 'car' | 'none' {
-    const R = 120, l = Math.hypot(d.x, d.z) || 1, dx = d.x / l, dz = d.z / l;
-    let hit: 'person' | 'police' | 'car' | 'none' = 'none', dist = R;
-    const tp = this.pedestrians?.shoot(o.x, o.z, dx, dz, R) ?? -1; if (tp >= 0) { hit = 'person'; dist = tp; }
-    const pu = this.police?.ray(o.x, o.z, dx, dz, dist); if (pu) { hit = 'police'; dist = pu[1]; this.police!.hit(pu[0], 12); }
-    if (hit === 'none') for (const c of this.roadTraffic?.bodies() ?? []) { const rx = c.x - o.x, rz = c.z - o.z, t = rx * dx + rz * dz; if (t > 0 && t < dist && Math.hypot(rx - dx * t, rz - dz * t) < c.hw + 0.2) { dist = t; hit = 'car'; this.roadTraffic?.hit(c.id, 6); } }
-    this.reportCrime(hit === 'person' ? 'shot-person' : hit === 'police' ? 'shot-police' : 'shots');
+  public fire(o: THREE.Vector3, d: THREE.Vector3, w: { pellets: number; spread: number; range: number; dmg: number; melee?: boolean } = { pellets: 1, spread: 0.012, range: 120, dmg: 20 }): 'person' | 'police' | 'car' | 'none' {
+    type Hit = 'person' | 'police' | 'car' | 'none'; let hit = 'none' as Hit, first = 0;
+    const flat = Math.hypot(d.x, d.z) || 1, baseYaw = Math.atan2(d.x, d.z);
+    for (let k = 0; k < w.pellets; k++) {
+      const yaw = baseYaw + (Math.random() - 0.5) * 2 * w.spread, dx = Math.sin(yaw), dz = Math.cos(yaw), R = w.range;
+      let h = 'none' as Hit, dist = R;
+      const tp = this.pedestrians?.shoot(o.x, o.z, dx, dz, R) ?? -1; if (tp >= 0) { h = 'person'; dist = tp; }
+      const pu = this.police?.ray(o.x, o.z, dx, dz, dist); if (pu) { h = 'police'; dist = pu[1]; this.police!.hit(pu[0], w.dmg * 0.6); }
+      if (h === 'none') for (const c of this.roadTraffic?.bodies() ?? []) { const rx = c.x - o.x, rz = c.z - o.z, t = rx * dx + rz * dz; if (t > 0 && t < dist && Math.hypot(rx - dx * t, rz - dz * t) < c.hw + 0.2) { dist = t; h = 'car'; this.roadTraffic?.hit(c.id, w.dmg * 0.3); } }
+      if (h !== 'none' && hit !== 'police') hit = h; else if (hit === 'none') hit = h;
+      if (k === 0) first = dist;
+      if (k === 0 || w.pellets > 1 && k < 3 && !w.melee) this.tracerAt(o, dx, dz, d.y * (dist / flat) / (dist || 1), dist, k);
+    }
+    this.reportCrime(hit === 'person' ? 'shot-person' : hit === 'police' ? 'shot-police' : w.melee ? 'runover' : 'shots');
+    void first; return hit;
+  }
+  private tracerAt(o: THREE.Vector3, dx: number, dz: number, slope: number, dist: number, k: number): void {
     if (!this.tracer) {
       this.tracer = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.8, fog: false }));
       this.tracer.frustumCulled = false; this.scene.add(this.tracer);
       this.muzzle = new THREE.PointLight(0xffc070, 0, 9, 2); this.scene.add(this.muzzle);
     }
+    if (k) return;   // one tracer line (the pellets share it)
     const pa = this.tracer.geometry.attributes['position'] as THREE.BufferAttribute;
-    pa.setXYZ(0, o.x + dx * 0.6, o.y, o.z + dz * 0.6); pa.setXYZ(1, o.x + dx * dist, o.y + d.y * dist, o.z + dz * dist); pa.needsUpdate = true;
+    pa.setXYZ(0, o.x + dx * 0.6, o.y, o.z + dz * 0.6); pa.setXYZ(1, o.x + dx * dist, o.y + slope * dist, o.z + dz * dist); pa.needsUpdate = true;
     this.tracer.visible = true; this.tracerT = 0.06; this.muzzle!.position.set(o.x + dx * 0.7, o.y, o.z + dz * 0.7); this.muzzle!.intensity = 40;
-    return hit;
   }
 
   public raceUpdate(dt: number, p: RacePose): void { if (this.race?.active) this.race.update(dt, p, this.roadTraffic?.bodies() ?? []); }

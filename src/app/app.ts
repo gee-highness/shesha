@@ -34,6 +34,7 @@ import { WorldPipelineService } from './services/world-pipeline.service';
 import { SceneManager } from './game/graphics/scene-manager';
 import { OnFoot } from './game/on-foot';
 import { Missions } from './game/missions';
+import { Arsenal } from './game/weapons';
 import { RaycastVehicle } from './game/physics/raycast-vehicle';
 
 // Components
@@ -158,7 +159,7 @@ export class App implements AfterViewInit, OnDestroy {
   private keyHandbrake = false;
   private keySprint = false;
   /** The player on foot (M4). Null until the world is ready; `foot.active` = out of the car. */
-  public foot: OnFoot | null = null; public missions: Missions | null = null; private acceptMission = false; private carDims = { L: 4.5, W: 1.8, H: 1.4 };
+  public foot: OnFoot | null = null; public missions: Missions | null = null; public arsenal = new Arsenal(this.progress.weapons); private fireHeld = false; private keyCrouch = false; private acceptMission = false; private carDims = { L: 4.5, W: 1.8, H: 1.4 };
 
   // Touch controls state
   private touchSteer = 0;
@@ -202,7 +203,7 @@ export class App implements AfterViewInit, OnDestroy {
       // Drop the car on the real MR3 (Ngwane St, eastbound) once the world has streamed in
       (window as unknown as { __shesha: Record<string, unknown> }).__shesha = {
         ...((window as unknown as { __shesha?: Record<string, unknown> }).__shesha ?? {}),
-        foot: () => this.foot, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
+        foot: () => this.foot, arsenal: this.arsenal, missions: () => this.missions, progress: this.progress, police: () => this.sceneManager.police, shoot: () => this.shoot(), traffic: () => this.sceneManager.carBodies(), toggleFoot: () => this.toggleFoot(), roadCut: () => this.sceneManager.worldBuilder.collision.cut, roadFix: () => this.sceneManager.worldBuilder.roadFix, wb: this.sceneManager.worldBuilder, veh: this.vehicle, scene: this.sceneManager.scene, nav: this.nav, env: this.envService, drive: this.drive, race: () => this.sceneManager.race, raceSvc: this.raceSvc,
         perf: () => Object.fromEntries(Object.entries(this.perf).map(([k, v]) => [k, Math.round(v * 100) / 100])),
         tpRoad: (x: number, z: number) => {
           const wb = this.sceneManager.worldBuilder; const r = wb.nearestRoadSegment(x, z, 5); if (!r) return null;
@@ -367,11 +368,13 @@ export class App implements AfterViewInit, OnDestroy {
       if (this.foot?.active) {
         this.sceneManager.cameraRig.update(frameDelta, this.foot.pos, this.foot.quat, 0, pad.lookBack); this.foot.draw();
         if (this.foot.wasted) { this.missions?.fail('Wasted.'); const fee = Math.max(200, Math.round(this.progress.cash() * 0.1)); this.progress.pay(-fee, 'hospital'); this.progress.count('wasted'); this.sceneManager.police?.clear(); this.raceSvc.flash(`WASTED — hospital bill E${fee}`, 2500); this.foot.health = 100; this.foot.stamina = 100; this.toggleFoot(true); }
-        const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina);
-        if (!hf || hf.health !== fh || hf.stamina !== fs) this.hudComponent?.foot.set({ health: fh, stamina: fs });
+        const hf = this.hudComponent?.foot(), fh = Math.round(this.foot.health), fs = Math.round(this.foot.stamina), ar = this.arsenal, wn = ar.def.melee ? ar.def.name : `${ar.def.name} ${ar.slot.mag}/${ar.slot.res}${ar.reloadT > 0 ? ' ⟳' : ''}`;
+        if (!hf || hf.health !== fh || hf.stamina !== fs || hf.weapon !== wn) this.hudComponent?.foot.set({ health: fh, stamina: fs, weapon: wn });
+        this.sceneManager.cameraRig.body = this.foot.crouching ? { L: 0.6, W: 0.5, H: 1.2 } : { L: 0.6, W: 0.5, H: 1.75 };
       } else if (this.hudComponent?.foot()) this.hudComponent.foot.set(null);
       { const pol = this.sceneManager.police;
         if (pol) {
+          if (!pol.onShot) pol.onShot = (dmg) => { this.audioService.playShot(25); if (dmg > 0 && this.foot?.active) { this.foot.hurt(dmg); this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.2); this.hapticsService.triggerImpulse('collision', 0.4, 0.5, 90); } else if (dmg > 0) this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.15); };
           if (!pol.onEvent) pol.onEvent = (e, n) => {
             if (e === 'busted') { this.missions?.fail('Busted.'); const fine = 250 * Math.max(1, n); this.progress.pay(-fine, 'fine'); this.progress.count('busted'); this.raceSvc.flash(`BUSTED — fined E${fine}`, 3000); if (this.foot?.active) this.toggleFoot(true); }
             else if (e === 'escaped') this.raceSvc.flash('You lost the police.', 2000);
@@ -382,6 +385,7 @@ export class App implements AfterViewInit, OnDestroy {
           this.audioService.setSiren(pol.siren(fp.x, fp.z));
         }
       }
+      this.arsenal.tick(frameDelta); if (this.fireHeld && this.foot?.active && this.arsenal.def.auto) this.shoot();
       this.missionTick(frameDelta);
       if (!this.foot?.active)
       this.sceneManager.cameraRig.update(
@@ -447,9 +451,11 @@ export class App implements AfterViewInit, OnDestroy {
       if (pad.resetCar) { if (!this.triT) this.triT = now; else if (!this.triDone && now - this.triT > 600) { this.triDone = true; if (!this.foot?.active) this.resetCarUpright(); } }
       else if (this.triT) { if (!this.triDone) this.toggleFoot(); this.triT = 0; this.triDone = false; }
     }
-    if (this.foot?.active && pad.shiftUp) this.shoot();
-    else if (pad.shiftUp && this.vehicle.currentGear < 6) { this.vehicle.currentGear++; this.audioService.playGearShift(); }
-    if (pad.shiftDown && this.vehicle.currentGear > 1) { this.vehicle.currentGear--; this.audioService.playGearShift(); }
+    if (this.foot?.active) { if (pad.shiftUp) this.shoot(); if (pad.shiftDown) this.arsenal.cycle(1); }
+    else {
+      if (pad.shiftUp && this.vehicle.currentGear < 6) { this.vehicle.currentGear++; this.audioService.playGearShift(); }
+      if (pad.shiftDown && this.vehicle.currentGear > 1) { this.vehicle.currentGear--; this.audioService.playGearShift(); }
+    }
     if (pad.indicateLeft) this.drive.toggleLeft();
     if (pad.indicateRight) this.drive.toggleRight();
     if (pad.hazards) this.drive.toggleHazards();
@@ -526,7 +532,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (this.foot?.active) {   // out of the car: it stays parked (brake + handbrake) and keeps settling under physics
       const fin = padActive ? { fwd: pad.throttle - pad.brake, turn: pad.steer, strafe: 0, sprint: pad.throttle > 0.85, jump: pad.handbrake } : this.showTouchControls() && !pad.connected
         ? { fwd: this.touchThrottle - this.touchBrake, turn: this.touchSteer, strafe: 0, sprint: this.touchThrottle > 0.85, jump: this.touchHandbrake }
-        : { fwd: (this.keyThrottle ? 1 : 0) - (this.keyBrake ? 1 : 0), turn: (this.keySteerRight ? 1 : 0) - (this.keySteerLeft ? 1 : 0), strafe: 0, sprint: this.keySprint, jump: this.keyHandbrake };
+        : { fwd: (this.keyThrottle ? 1 : 0) - (this.keyBrake ? 1 : 0), turn: (this.keySteerRight ? 1 : 0) - (this.keySteerLeft ? 1 : 0), strafe: 0, sprint: this.keySprint, jump: this.keyHandbrake, crouch: this.keyCrouch };
       { const ox = this.foot.pos.x, oz = this.foot.pos.z; this.foot.step(dt, fin, this.footCars()); this.sceneManager.footVel.set((this.foot.pos.x - ox) / dt, 0, (this.foot.pos.z - oz) / dt); }
       steer = 0; throttle = 0; brake = 1; handbrake = true; this.vehicle.reverse = false; this.steerSm = this.thrSm = this.brkSm = 0;
     }
@@ -643,7 +649,8 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'F2') { event.preventDefault(); this.showPadSetup.update((v) => !v); this.gamepadService.cancelLearn(); return; }
     if (event.code === 'KeyJ') { this.mp.menu.update((v) => !v); return; }
     if (event.code === 'KeyE') { this.toggleFoot(); return; }
-    if (event.code === 'KeyZ') { this.shoot(); return; }
+    if (event.code === 'KeyZ') { this.fireHeld = true; this.shoot(); return; }
+    if (this.foot?.active) { const dg = /^Digit([1-9])$/.exec(event.code); if (dg && !this.raceSvc.menu()) { this.arsenal.select(+dg[1] - 1); return; } if (event.code === 'KeyR') { this.arsenal.reload(); return; } if (event.code === 'KeyC') { this.keyCrouch = !this.keyCrouch; return; } }
     if (event.code === 'KeyU') { this.showPhone.update((v) => !v); return; }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { this.keySprint = true; return; }
     switch (event.code) {
@@ -692,6 +699,7 @@ export class App implements AfterViewInit, OnDestroy {
     if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return;
     if (event.code === 'KeyB') { this.keyHorn = false; this.drive.setHorn(false); }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') this.keySprint = false;
+    if (event.code === 'KeyZ') this.fireHeld = false;
     switch (event.code) {
       case 'ArrowLeft':
       case 'KeyA':
@@ -715,8 +723,9 @@ export class App implements AfterViewInit, OnDestroy {
     }
   }
 
-  @HostListener('window:mousedown', ['$event']) onMouseDown(e: MouseEvent): void { if (e.button === 2) this.mouseLook = true; if (e.button === 0 && this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') this.shoot(); }
-  @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) this.mouseLook = false; }
+  @HostListener('window:mousedown', ['$event']) onMouseDown(e: MouseEvent): void { if (e.button === 2) this.mouseLook = true; if (e.button === 0 && this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') { this.fireHeld = true; this.shoot(); } }
+  @HostListener('window:mouseup', ['$event']) onMouseUp(e: MouseEvent): void { if (e.button === 2) this.mouseLook = false; if (e.button === 0) this.fireHeld = false; }
+  @HostListener('window:wheel', ['$event']) onWheel(e: WheelEvent): void { if (this.foot?.active && (e.target as HTMLElement | null)?.tagName === 'CANVAS') this.arsenal.cycle(e.deltaY > 0 ? 1 : -1); }
   @HostListener('window:contextmenu', ['$event']) onCtx(e: Event): void { if (this.started()) e.preventDefault(); }
   @HostListener('window:mousemove', ['$event']) onMouseMove(e: MouseEvent): void { if (this.mouseLook) { this.mlx += e.movementX * 0.012; this.mly += e.movementY * 0.012; } }
 
@@ -754,13 +763,14 @@ export class App implements AfterViewInit, OnDestroy {
 
   /** Fire the pistol along the camera's view (on foot; ~3 rounds a second). */
   public shoot(): void {
-    if (!this.foot?.active || this.foot.downT > 0) return;
-    const now = performance.now(); if (now - this.shotT < 300) return; this.shotT = now;
+    const f = this.foot; if (!f?.active || f.downT > 0 || f.swimming) return;
+    const ar = this.arsenal, w = ar.def;
+    if (!ar.trigger()) return;
     const cam = this.sceneManager.cameraRig.camera, d = cam.getWorldDirection(new THREE.Vector3());
-    this.foot.yaw = Math.atan2(d.x, d.z);   // turn to face the shot
-    const o = this.foot.pos.clone(); o.y += 1.35;
-    const hit = this.sceneManager.fire(o, d); this.audioService.playShot();
-    this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.05);
+    f.yaw = Math.atan2(d.x, d.z);   // turn to face the shot
+    const o = f.pos.clone(); o.y += f.crouching ? 0.95 : 1.35;
+    const hit = this.sceneManager.fire(o, d, { pellets: w.pellets, spread: w.spread * (f.crouching ? 0.6 : 1) * (f.speed > 2 ? 1.8 : 1), range: w.range, dmg: w.dmg, melee: w.melee });
+    if (w.melee) this.audioService.playCollision(0.35); else { this.audioService.playShot(); this.sceneManager.cameraRig.shake = Math.max(this.sceneManager.cameraRig.shake, 0.03 + w.dmg * 0.001); }
     if (hit !== 'none') this.hapticsService.triggerImpulse('collision', 0.2, 0.3, 60);
   }
 

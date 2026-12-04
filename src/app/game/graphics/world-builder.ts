@@ -862,6 +862,18 @@ export class WorldBuilder {
     { const t = (mats['mark'] as THREE.MeshStandardMaterial).map!; t.repeat.set(1, 1); }
   }
 
+  private waters: { c: [number, number][]; y: number; x0: number; z0: number; x1: number; z1: number }[] = [];
+  /** Water surface height at (x, z) if it lies inside a lake / river polygon, else null. */
+  public waterAt(x: number, z: number): number | null {
+    let best: number | null = null;
+    for (const w of this.waters) {
+      if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) continue;
+      let ins = false; for (let i = 0, j = w.c.length - 1; i < w.c.length; j = i++) { const a = w.c[i], b = w.c[j]; if ((a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) ins = !ins; }
+      if (ins && (best === null || w.y > best)) best = w.y;
+    }
+    return best;
+  }
+
   private buildWater(scene: THREE.Scene, polys: { p: number[] }[]): void {
     const mat = waterMaterial();
     const buf = new GeoBuf();
@@ -872,6 +884,7 @@ export class WorldBuilder {
       if (c.length < 3) continue;
       const tris = THREE.ShapeUtils.triangulateShape(c, []);
       const base = buf.pos.length / 3;
+      this.waters.push({ c: c.map((q) => [q.x, q.y] as [number, number]), y: minH - 0.05, x0: Math.min(...c.map((q) => q.x)), x1: Math.max(...c.map((q) => q.x)), z0: Math.min(...c.map((q) => q.y)), z1: Math.max(...c.map((q) => q.y)) });
       c.forEach((p) => buf.vert(p.x, minH - 0.05, p.y, 0, 1, 0, p.x * 0.05, p.y * 0.05, [1, 1, 1]));
       for (const t of tris) {
         const [a, b, d] = t; const cr = (c[b].x - c[a].x) * (c[d].y - c[a].y) - (c[b].y - c[a].y) * (c[d].x - c[a].x);

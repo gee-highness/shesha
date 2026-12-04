@@ -156,6 +156,7 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
       @if (foot(); as f) {
         <div class="absolute pointer-events-none bottom-6 right-20 max-sm:right-16 w-[200px] hud-card p-3 space-y-2">
           <div class="text-[10px] font-bold tracking-[0.3em] text-zinc-300">ON FOOT · E TO ENTER</div>
+          <div class="text-sm font-black text-amber-200 font-mono">{{ f.weapon }}</div>
           <div class="h-2 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-emerald-400" [style.width.%]="f.health"></div></div>
           <div class="h-1.5 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-sky-400" [style.width.%]="f.stamina"></div></div>
         </div>
@@ -275,7 +276,7 @@ export class HudComponent {
   /** Current mission objective (null = free roam). */
   readonly objective = signal<{ title: string; text: string; t: number } | null>(null);
   readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
-  readonly foot = signal<{ health: number; stamina: number } | null>(null);
+  readonly foot = signal<{ health: number; stamina: number; weapon?: string } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;
 
   // Outputs for opening modals / cycling modes

@@ -33,13 +33,16 @@
 - **M9 phone v1:** `components/phone` (U): jobs (mark mission on GPS), GPS to places, bank (deposit/withdraw), stats, save/load slots.
   Check: `phone.js`. Help screen lists all new controls.
 
+- **M4/M5 v2 (partial):** crouch (C, slower + tighter spread), swimming (`WorldBuilder.waterAt`, floats at the surface away from banks),
+  weapon system `game/weapons.ts` (fists, pistol, SMG, shotgun, rifle: mags, reserve ammo, reload R, auto fire, digit keys / wheel / pad L1),
+  phone **shop** (buy guns + ammo), weapon in HUD, officers return fire from 2 stars (3 vs cars). Check: `weapons.js`.
+
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.
 3. M2 rest: road wear/decals, rocks, more vegetation species, KTX2 PBR sets.
-4. M4 v2: crouch, climb/vault, swim, ragdoll + get-up, foot IK, proper door animation; carjack keeps the stolen car's model (M7).
-5. M5 v2: weapon wheel + more weapons/ammo/pickups, aim mode + lock-on, cover, police on foot shooting back, roadblocks,
-   helicopter at 4+, hospital/police-station respawn with fee, wallet (M9).
+4. M4 v3: climb/vault, ragdoll + get-up, foot IK, door animation; carjack keeps the stolen car's model (M7).
+5. M5 v3: weapon wheel UI, aim mode + lock-on, cover, roadblocks, helicopter at 4+, police-station / hospital respawn points.
 6. M8 v2: more Act I-III missions (40-60), cutscene camera tracks, save-slot UI (slots 1-2 exist in the service), checkpoints.
 7. Then M6 living city, M7 vehicles v2, M8 missions/save, M9 economy/phone, M10 audio, M11 online, M12 polish.
 

@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { ProgressService, type SaveGame } from '../../services/progress.service';
 import type { MissionDef } from '../../game/missions';
+import { WEAPONS, type Arsenal } from '../../game/weapons';
 
-type App = 'home' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves';
+type App = 'home' | 'shop' | 'jobs' | 'gps' | 'bank' | 'stats' | 'saves';
 const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fairview'], ['ngwane_park', 'Ngwane Park'], ['moneni', 'Moneni'], ['matsapha', 'Matsapha'], ['kwaluseni', 'Kwaluseni'], ['airport', 'Airport']];
 
 /** The in-game phone (M9 v1): jobs (missions), GPS to places, bank, stats, save / load slots. */
@@ -33,6 +34,19 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
                 <div class="rounded-xl bg-zinc-800 p-3"><div class="font-bold">{{ m.name }} <span class="text-emerald-300 font-mono">E{{ m.reward }}</span></div><div class="text-xs text-zinc-400 mb-2">{{ m.giver }} · {{ m.brief }}</div>
                   <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="gpsTo.emit(m.id)">Mark on GPS</button></div>
               } @empty { <div class="text-zinc-400">No jobs right now. You have done them all, sir.</div> }
+            }
+            @case ('shop') {
+              <div class="text-[11px] text-zinc-400">Ammu-Nation Manzini · delivered to your pockets</div>
+              @for (w of guns; track w.id) {
+                @if (arsenal(); as ar) {
+                  <div class="rounded-xl bg-zinc-800 p-3 flex items-center gap-2">
+                    <div class="flex-1"><div class="font-bold">{{ w.name }}</div><div class="text-[11px] text-zinc-400">{{ ar.data[w.id].own ? ('Owned · ' + ar.data[w.id].mag + '/' + ar.data[w.id].res) : ('E' + w.price) }}</div></div>
+                    @if (!ar.data[w.id].own) { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="buy(w.id, true)">Buy</button> }
+                    @else if (w.ammoPrice) { <button class="text-xs rounded-lg bg-zinc-600 px-3 py-1 font-bold" (click)="buy(w.id, false)">Ammo E{{ w.ammoPrice }}</button> }
+                  </div>
+                }
+              }
+              @if (msg()) { <div class="text-xs text-amber-300">{{ msg() }}</div> }
             }
             @case ('gps') {
               @for (p of places; track p[0]) { <button class="w-full text-left rounded-xl bg-zinc-800 hover:bg-zinc-700 px-3 py-2" (click)="gpsTo.emit('@' + p[0])">{{ p[1] }}</button> }
@@ -67,16 +81,26 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
 export class PhoneComponent {
   progress = inject(ProgressService);
   missions = input<MissionDef[]>([]);
+  arsenal = input<Arsenal | null>(null);
+  readonly guns = WEAPONS.filter((w) => !w.melee);
+  readonly msg = signal('');
   closed = output<void>();
   /** a mission id, or '@place' */
   gpsTo = output<string>();
   load = output<number>();
   readonly app = signal<App>('home');
-  readonly apps: [App, string][] = [['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
+  readonly apps: [App, string][] = [['shop', '🔫'], ['jobs', '💼'], ['gps', '🧭'], ['bank', '🏦'], ['stats', '📊'], ['saves', '💾']];
   readonly places = PLACES;
   readonly slots = signal<(SaveGame | null)[]>(this.progress.slots());
   refresh(): void { this.slots.set(this.progress.slots()); }
   stats(): [string, number][] { return Object.entries(this.progress.stats).filter(([k]) => !k.startsWith('debt')).map(([k, v]) => [k.replace('-', ' '), v]); }
   when(g: SaveGame): string { return new Date(g.at).toLocaleString(); }
+  buy(id: string, gun: boolean): void {
+    const ar = this.arsenal(), i = WEAPONS.findIndex((w) => w.id === id); if (!ar || i < 0) return; const w = WEAPONS[i];
+    const price = gun ? w.price : w.ammoPrice, total = this.progress.cash() + this.progress.bank();
+    if (total < price) { this.msg.set('Not enough money.'); return; }
+    if (!gun && !ar.buyAmmo(i)) { this.msg.set('Ammo full.'); return; }
+    this.progress.pay(-price, 'shop'); if (gun) ar.buy(i); this.progress.count('purchases'); this.msg.set(gun ? `${w.name} bought.` : 'Ammo bought.');
+  }
   withdraw(n: number): void { const k = Math.min(n, this.progress.bank()); this.progress.bank.update((b) => b - k); this.progress.cash.update((c) => c + k); }
 }

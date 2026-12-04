@@ -3,7 +3,7 @@ import type { WorldBuilder } from './graphics/world-builder';
 import type { CarBody } from './physics/collision';
 import { PedAvatars } from './graphics/ped-avatars';
 
-export interface FootInput { fwd: number; turn: number; strafe: number; sprint: boolean; jump: boolean }
+export interface FootInput { fwd: number; turn: number; strafe: number; sprint: boolean; jump: boolean; crouch?: boolean }
 
 const R = 0.32, WALK = 1.6, RUN = 5.2, TURN = 3.2, GRAV = 22, JUMP_V = 5.2, STEP_UP = 0.55;
 
@@ -15,7 +15,7 @@ const R = 0.32, WALK = 1.6, RUN = 5.2, TURN = 3.2, GRAV = 22, JUMP_V = 5.2, STEP
 export class OnFoot {
   active = false;
   readonly pos = new THREE.Vector3(); readonly quat = new THREE.Quaternion();
-  hijacks = 0; health = 100; stamina = 100; downT = 0; private peakY = 0; yaw = 0; vy = 0; speed = 0; grounded = true; private phase = 0; private vx = 0; private vz = 0;
+  hijacks = 0; crouching = false; swimming = false; health = 100; stamina = 100; downT = 0; private peakY = 0; yaw = 0; vy = 0; speed = 0; grounded = true; private phase = 0; private vx = 0; private vz = 0;
   private avatar: PedAvatars; private stand: THREE.Mesh; private yAxis = new THREE.Vector3(0, 1, 0);
 
   constructor(private scene: THREE.Scene, private world: WorldBuilder) {
@@ -39,17 +39,26 @@ export class OnFoot {
   step(dt: number, inp: FootInput, cars: CarBody[]): void {
     if (!this.active) return;
     if (this.downT > 0) { this.downT -= dt; inp = { fwd: 0, turn: 0, strafe: 0, sprint: false, jump: false }; }   // knocked flat: get up first
-    const sprint = inp.sprint && this.stamina > 2 && inp.fwd > 0.1;
+    this.crouching = !!inp.crouch && !this.swimming;
+    const sprint = inp.sprint && !this.crouching && !this.swimming && this.stamina > 2 && inp.fwd > 0.1;
     this.stamina = Math.max(0, Math.min(100, this.stamina + (sprint ? -9 : 14) * dt));   // ~11 s of sprinting, refills in ~7 s
     if (this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);           // GTA-style regen to half
     this.yaw -= inp.turn * TURN * dt;
-    const want = (sprint ? RUN : WALK) * Math.max(-0.6, Math.min(1, inp.fwd)), side = WALK * inp.strafe;
+    const want = (sprint ? RUN : this.swimming ? 1.9 : this.crouching ? WALK * 0.55 : WALK) * Math.max(-0.6, Math.min(1, inp.fwd)), side = WALK * inp.strafe;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const tx = fx * want - fz * side, tz = fz * want + fx * side;
     const k = 1 - Math.exp(-(this.grounded ? 12 : 1.5) * dt);   // grippy on the ground, little air control
     this.vx += (tx - this.vx) * k; this.vz += (tz - this.vz) * k;
     const ox = this.pos.x, oz = this.pos.z, oy = this.pos.y;
     this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
+    // water: deeper than 1.1 m = swim at the surface (no fall damage, slower, stamina drains while sprinting is impossible)
+    { const wy = this.world.waterAt(this.pos.x, this.pos.z), th = this.world.calculateRawTerrainHeight(this.pos.x, this.pos.z);
+      const was = this.swimming, w = this.world, px = this.pos.x, pz = this.pos.z;
+      // lakes and rivers have no modelled bed: swim anywhere that is water at least ~1.5 m from the bank (or deeper than 1.1 m)
+      this.swimming = wy !== null && (wy - th > 1.1 || (w.waterAt(px + 1.5, pz) !== null && w.waterAt(px - 1.5, pz) !== null && w.waterAt(px, pz + 1.5) !== null && w.waterAt(px, pz - 1.5) !== null));
+      if (this.swimming) { this.pos.y = THREE.MathUtils.damp(this.pos.y, (wy as number) - 0.12, 8, dt); this.vy = 0; this.grounded = false; this.peakY = this.pos.y;
+        this.world.collision.pushCircle(this.pos, R, this.pos.y); this.speed = Math.hypot(this.pos.x - ox, this.pos.z - oz) / Math.max(1e-4, dt); this.phase += this.speed * dt * 3; this.quat.setFromAxisAngle(this.yAxis, this.yaw); return; }
+      if (was) { this.grounded = false; this.peakY = this.pos.y; } }
     // ground: walk up kerbs and steps, fall off ledges
     let g = this.world.groundHeightAt(this.pos.x, this.pos.z, oy + STEP_UP);
     if (g > oy + STEP_UP && this.grounded) { this.pos.x = ox; this.pos.z = oz; g = this.world.groundHeightAt(ox, oz, oy + STEP_UP); }   // a wall-high step: blocked
@@ -94,6 +103,7 @@ export class OnFoot {
     if (!this.active) return;
     const amount = Math.min(1, this.speed / 1.4);
     if (this.downT > 0) { this.avatar.place([]); this.stand.visible = true; this.stand.position.set(this.pos.x, this.pos.y + 0.3, this.pos.z); this.stand.rotation.set(Math.PI / 2, this.yaw, 0, 'YXZ'); return; }   // flat on the ground
+    if (this.swimming) { this.avatar.place([]); this.stand.visible = true; this.stand.position.set(this.pos.x, this.pos.y + 0.05, this.pos.z); this.stand.rotation.set(Math.PI / 2, this.yaw, 0, 'YXZ'); return; }   // face-down at the surface
     const shown = this.avatar.place([{ id: 0, x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, phase: this.phase, amount }]);
     this.stand.visible = !shown.has(0);
     if (this.stand.visible) { this.stand.position.set(this.pos.x, this.pos.y + 0.86, this.pos.z); this.stand.rotation.set(this.grounded ? 0 : 0.2, this.yaw, 0, 'YXZ'); }

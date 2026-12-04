@@ -65,7 +65,7 @@
   }
 
   @if (showPhone()) {
-    <app-phone [missions]="missions?.available() ?? []" (closed)="showPhone.set(false)" (gpsTo)="phoneGps($event)" (load)="loadSlot($event)"></app-phone>
+    <app-phone [arsenal]="arsenal" [missions]="missions?.available() ?? []" (closed)="showPhone.set(false)" (gpsTo)="phoneGps($event)" (load)="loadSlot($event)"></app-phone>
   }
   @if (showHelp()) {
     <app-help (closeModal)="showHelp.set(false)"></app-help>
