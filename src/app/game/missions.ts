@@ -144,6 +144,29 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'speed', text: 'Get up to 100 km/h', kmh: 100, t: 240 },
       { kind: 'goto', text: 'Deliver to Matsapha', at: 'matsapha', r: 45, inCar: true, t: 900 },
     ] },
+  // ---- Act VI: the capital (Mbabane), Mantenga and Happy Valley
+  { id: 'capital', name: 'Capital Run', giver: 'Zodwa', start: 'ezulwini', reward: 3600, after: 'pine',
+    brief: 'The Mbabane office wants documents before the courts close. Take the valley road north, deliver them and keep it legal.',
+    steps: [
+      { kind: 'goto', text: 'Drive to Mbabane', at: 'mbabane', r: 60, inCar: true, t: 900 },
+      { kind: 'goto', text: 'Back to Ezulwini', at: 'ezulwini', r: 60, inCar: true, t: 900 },
+    ] },
+  { id: 'tour', name: 'Valley Tour', giver: 'Gogo Dube', start: 'mantenga', reward: 3000, after: 'capital',
+    brief: 'Tourists want the full valley: the cultural village, the casino and the sanctuary gate. Visit all three on foot or by car.',
+    steps: [
+      { kind: 'goto', text: 'Happy Valley', at: 'happy_valley', r: 60, t: 600 },
+      { kind: 'goto', text: 'Mlilwane sanctuary gate', at: 'mlilwane', r: 60, t: 600 },
+      { kind: 'goto', text: 'Back to Mantenga', at: 'mantenga', r: 60, t: 600 },
+    ] },
+  { id: 'casino', name: 'High Stakes', giver: 'Zodwa', start: 'happy_valley', reward: 8000, after: 'tour',
+    brief: 'Take a car, hit the casino, make a noise, then lose the police on the climb to Mbabane. The biggest job yet.',
+    steps: [
+      { kind: 'carjack', text: 'Steal a fast car', t: 300 },
+      { kind: 'wanted', text: 'Get 3 stars', n: 3, t: 300 },
+      { kind: 'speed', text: 'Floor it: 130 km/h', kmh: 130, t: 180 },
+      { kind: 'clear', text: 'Lose the police', t: 420 },
+      { kind: 'goto', text: 'Hide the car in Mbabane', at: 'mbabane', r: 60, inCar: true, t: 900 },
+    ] },
 ];
 
 export interface MissionCtx { x: number; z: number; speed: number; mode: 'car' | 'plane' | 'boat'; onFoot: boolean; stars: number; hijacks: number; place: (k: string) => [number, number] | null }
