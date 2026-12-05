@@ -166,8 +166,22 @@ export class Pedestrians {
       if (d < 45) near.push({ id: i, x, y, z, yaw: p.yaw, phase: p.phase, amount: Math.min(1, 0.75 + p.dodge * 0.4), d });
       p.y = y; p.sw = sw; p.bob = bob;
     }
-    // V-Me characters for the nearest people, simple figures for the rest
+    // V-Me characters for the nearest people (animated), the baked V-Me crowd for the rest
     near.sort((a, b) => a.d - b.d); const drawn = this.avatars.place(near.slice(0, this.avatars.size));
+    if (this.avatars.ready && !this.avatars.crowd.length) this.avatars.buildCrowd(this.peds.length);
+    const crowd = this.avatars.crowd;
+    if (crowd.length) {
+      for (const im of [this.torso, this.legL, this.legR]) im.count = 0;
+      const cn = crowd.map(() => 0);
+      for (let i = 0; i < slots; i++) {
+        const p = this.peds[i]; if (!p.active || drawn.has(i)) continue; const k = i % crowd.length;
+        this.q.setFromEuler(this.e.set(0, p.yaw, 0));
+        if (p.fall > 0) this.q.premultiply(new THREE.Quaternion().setFromAxisAngle(this.v.set(Math.cos(p.fallDir), 0, -Math.sin(p.fallDir)), p.fall));
+        crowd[k].setMatrixAt(cn[k]++, this.m.compose(this.v.set(p.x, p.y + (p.fall > 0 ? 0.12 : p.bob * 0.6), p.z), this.q, this.one));
+      }
+      crowd.forEach((im, k) => { im.count = cn[k]; im.instanceMatrix.needsUpdate = true; });
+      return hitOut;
+    }
     for (let i = 0; i < slots; i++) {
       const p = this.peds[i]; if (!p.active || drawn.has(i)) continue; const { x, z, sw, bob } = p, y = p.y;
       if (p.fall > 0) {   // knocked down: whole figure pivots at the feet, falling along its flight direction

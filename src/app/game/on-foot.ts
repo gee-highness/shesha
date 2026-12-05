@@ -122,13 +122,17 @@ export class OnFoot {
     if (!this.active) return;
     const amount = Math.min(1, this.speed / 1.4);
     if (this.downT > 0) {   // ragdoll-lite: tumble while airborne/sliding, lie flat, then push up to standing over the last 0.7 s
-      this.avatar.place([]); this.stand.visible = true;
       const air = !this.grounded, slide = Math.hypot(this.vx, this.vz);
       if (air || slide > 1) this.tumble += (6 + slide) * 0.016; else this.tumble *= 0.85;
       const up = Math.min(1, this.downT / 0.7), pitch = Math.PI / 2 * up + Math.sin(this.tumble) * 0.5 * up, roll = Math.cos(this.tumble * 0.7) * 0.6 * up;
-      this.stand.position.set(this.pos.x, this.pos.y + 0.3 + 0.56 * (1 - up), this.pos.z); this.stand.rotation.set(pitch, this.yaw, roll, 'YXZ'); return;
+      // the V-Me body itself tumbles (pivot at the feet); the capsule is only a stand-in until the model has loaded
+      const sh = this.avatar.place([{ id: 0, x: this.pos.x, y: this.pos.y + 0.12 * up, z: this.pos.z, yaw: this.yaw, phase: 0, amount: 0, rx: -pitch, rz: roll }]);
+      this.stand.visible = !sh.has(0); this.stand.position.set(this.pos.x, this.pos.y + 0.3 + 0.56 * (1 - up), this.pos.z); this.stand.rotation.set(pitch, this.yaw, roll, 'YXZ'); return;
     }
-    if (this.swimming) { this.avatar.place([]); this.stand.visible = true; this.stand.position.set(this.pos.x, this.pos.y + 0.05, this.pos.z); this.stand.rotation.set(Math.PI / 2, this.yaw, 0, 'YXZ'); return; }   // face-down at the surface
+    if (this.swimming) {   // face-down at the surface, slow leg kick
+      const sh = this.avatar.place([{ id: 0, x: this.pos.x, y: this.pos.y - 0.1, z: this.pos.z, yaw: this.yaw, phase: this.phase, amount: 0.4, rx: -Math.PI / 2 }]);
+      this.stand.visible = !sh.has(0); this.stand.position.set(this.pos.x, this.pos.y + 0.05, this.pos.z); this.stand.rotation.set(Math.PI / 2, this.yaw, 0, 'YXZ'); return;
+    }
     const shown = this.avatar.place([{ id: 0, x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, phase: this.phase, amount }]);
     this.stand.visible = !shown.has(0);
     if (this.stand.visible) { this.stand.position.set(this.pos.x, this.pos.y + 0.86, this.pos.z); this.stand.rotation.set(this.grounded ? 0 : 0.2, this.yaw, 0, 'YXZ'); }

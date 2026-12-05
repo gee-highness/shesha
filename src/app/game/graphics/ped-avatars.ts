@@ -127,6 +127,31 @@ export class PedAvatars {
     root.visible = false; this.scene.add(root);
     return { root, bones, hips, hipY: hips?.position.y ?? 0, owner: -1 };
   }
+  /**
+   * The far crowd: each V-Me look baked ONCE into a static mesh (skinned on the CPU in the relaxed standing pose: arms down) and drawn
+   * instanced, so every pedestrian beyond the full-character ring is still a V-Me person (one draw call per look, no box figures).
+   */
+  crowd: THREE.InstancedMesh[] = [];
+  buildCrowd(cap: number, looks = 8): void {
+    if (!this.ready || this.crowd.length) return;
+    const v = new THREE.Vector3(), pose = walkCycle(0, 0);
+    for (let k = 0; k < Math.min(looks, LOOKS.length); k++) {
+      const look = LOOKS[k], tpl = this.templates.get(look.base) ?? this.templates.values().next().value!; const root = cloneSkinned(tpl);
+      const tint = { skin: new THREE.Color(look.skin).multiplyScalar(1.9), hair: new THREE.Color(look.hair).multiplyScalar(2.2), clothes: new THREE.Color(1, 1, 1).lerp(new THREE.Color(look.clothes).multiplyScalar(1.4), 0.55) };
+      let atlas = this.atlases.get(look.base); if (!atlas) { atlas = buildAtlas(tpl); this.atlases.set(look.base, atlas); }
+      const m = mergeCharacter(root, atlas, tint); if (!m) continue; root.add(m);
+      root.traverse((o) => { const h = BONES[o.name], r = h ? pose[h] : undefined; if (r) o.quaternion.multiply(this.q.setFromEuler(this.eu.set(-r.x, r.y, -r.z))); });
+      root.updateMatrixWorld(true); m.skeleton.update();
+      const P = m.geometry.attributes['position'], out = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); m.applyBoneTransform(i, v); v.applyMatrix4(m.matrixWorld); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(out, 3));
+      for (const a of ['normal', 'uv', 'color']) g.setAttribute(a, m.geometry.attributes[a]);
+      g.rotateY(Math.PI); g.computeBoundingSphere();   // VRM 0.x bodies face -Z: turn to +Z once, so instances use the plain yaw
+      const im = new THREE.InstancedMesh(g, m.material as THREE.Material, cap); im.frustumCulled = false; im.count = 0; im.castShadow = false; im.name = 'vme-crowd';
+      this.scene.add(im); this.crowd.push(im);
+    }
+  }
+
   /** Character creator: rebuild avatar `i` with a new look. */
   setLook(i: number, look: Look): void {
     if (!this.ready || !this.pool[i]) return; const old = this.pool[i]; this.scene.remove(old.root);
@@ -134,14 +159,14 @@ export class PedAvatars {
   }
 
   /** Show / pose the full characters for the given people (index -> pose). Returns the set of indices drawn as characters. */
-  place(list: { id: number; x: number; y: number; z: number; yaw: number; phase: number; amount: number }[]): Set<number> {
+  place(list: { id: number; x: number; y: number; z: number; yaw: number; phase: number; amount: number; rx?: number; rz?: number }[]): Set<number> {
     const used = new Set<number>(); if (!this.ready) return used;
     const want = new Map(list.map((p) => [p.id, p]));
     for (const a of this.pool) if (a.owner >= 0 && !want.has(a.owner)) { a.owner = -1; a.root.visible = false; }   // free characters whose person left the ring
     for (const p of list) {
       let a = this.pool.find((q) => q.owner === p.id) ?? this.pool.find((q) => q.owner < 0); if (!a) continue;
       a.owner = p.id; a.root.visible = true; used.add(p.id);
-      a.root.position.set(p.x, p.y, p.z); a.root.rotation.set(0, p.yaw + Math.PI, 0);                 // VRM 0.x bodies face -Z
+      a.root.position.set(p.x, p.y, p.z); a.root.rotation.set(p.rx ?? 0, p.yaw + Math.PI, p.rz ?? 0, 'YXZ');   // rx / rz: lying / tumbling (pivot at the feet)                 // VRM 0.x bodies face -Z
       const pose = walkCycle(p.phase / TAU, p.amount);
       for (const [bone, name, rest] of a.bones) {
         const r = pose[name]; if (!r) { bone.quaternion.copy(rest); continue; }
