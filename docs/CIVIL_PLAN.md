@@ -25,6 +25,20 @@ that `scripts/road_audit.py` checks on every world build, and the build fails wh
 3. Raw DEM noise on ordinary roads (20 m grid, DSM spikes) gives 5 000+ roads short stretches above legal grades.
 4. Overpass ramps are propagated only along "allowed" ways; no vertical curves, no grade-change limit (K-value).
 
+## 0b. Status after phase 1 + 2 (2026-12-05)
+- `scripts/road_profile.py` (called by build_world.py): roads densified to 10 m, junction nodes shared, screened-Laplacian
+  fairing toward the terrain (+ overpass ramp targets), then an **exact grade guarantee**: lower (cut) and upper (fill)
+  Lipschitz envelopes over the whole road graph (Dijkstra, edge weight = class limit x length), averaged, then lifted to the
+  propagated hard minimums (bridge soffit >= ground + 0.5 m, overpass clearance 5.2 m + 0.9 m deck against the lower road's
+  *solved* profile). Bridge decks (OSM `bridge`, c<=6) <= 7.5 %. Profile stored as `y[]` (cm above sea level) per vertex.
+- Terrain conformed to every ground-level road (cut/fill, 1:2 side slopes, max 40 m reach) and written into `height.bin`.
+- Client: `WorldBuilder.roadY()` reads `y[]` for road surface (physics), road clearance volume, road mesh (flat across the
+  width) and traffic (via `groundHeightAt`, layer-aware hint). Game y = elevation - `WorldBuilder.DATUM` (610 m).
+- Audit (`python3 -I scripts/road_audit.py --gate`): **0 roads over class limit, 0 bridge decks over limit, 0 junction
+  steps; worst grade on any carriageway 20 % (Mbabane residential), 0 stretches > 30 % (was 596, worst 134 %).**
+- Grade limits used (mountainous-terrain maxima, TRH17/AASHTO; the flat-terrain values in §2 are the targets where the
+  ground allows): motorway 8, trunk 9, primary 10, secondary 12, tertiary 14, residential/service 20, track 25 %, paths 60 % (steps).
+
 ## 1. Data model change (one designed vertical profile per road)
 - `build_world.py` gains a **vertical alignment solver** that outputs, per way, an absolute **design elevation `y[]`**
   at ≤ 10 m spacing (densified), shared exactly at every junction node.

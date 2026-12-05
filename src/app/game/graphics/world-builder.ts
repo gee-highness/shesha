@@ -29,7 +29,7 @@ import { PAVE_LIFT } from './street-constants';
 import { Forest } from './forest';
 import { TOWN_GROUND_DECL, TOWN_GROUND_APPLY } from './town-ground';
 type MaskUni = { uRoadMask: { value: THREE.Texture }; uMaskBox: { value: THREE.Vector4 }; uMaskOn: { value: number } };
-export interface RoadWay { c: number; w: number; u: number; o: number; n: string; p: number[]; sw?: number; bay?: number; dz?: number[]; br?: number; bk?: number; ms?: number; rg?: number; rb?: number }
+export interface RoadWay { c: number; w: number; u: number; o: number; n: string; p: number[]; sw?: number; bay?: number; dz?: number[]; y?: number[]; br?: number; bk?: number; ms?: number; rg?: number; rb?: number }
 
 import { GeoBuf } from './geo-buf';
 import { styledMaterial, StyleKind, STYLE_FUNCS, noiseTex } from './stylized';
@@ -217,9 +217,11 @@ export class WorldBuilder {
     const u = Math.max(0, Math.min(d.nx - 1.001, (x - d.x0) / d.step)), v = Math.max(0, Math.min(d.nz - 1.001, (z - d.z0) / d.step));
     const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
     const row = (jj: number) => WorldBuilder.cr(this.cell(i - 1, jj), this.cell(i, jj), this.cell(i + 1, jj), this.cell(i + 2, jj), fu);
-    return WorldBuilder.cr(row(j - 1), row(j), row(j + 1), row(j + 2), fv) - 610;
+    return WorldBuilder.cr(row(j - 1), row(j), row(j + 1), row(j + 2), fv) - WorldBuilder.DATUM;
   }
 
+  /** Game y = elevation above sea level minus this (Manzini datum). */
+  public static readonly DATUM = 610;
   private TS = 40; // terrain mesh spacing, metres (= the DEM step in meta.json)
   private tnx = 0; private tnz = 0; private tH!: Float32Array;
   private bakeHeightGrid(): void {
@@ -261,6 +263,11 @@ export class WorldBuilder {
     if (!w.dz) return 0; const k = s / 2; return ((w.dz[k] ?? 0) * (1 - t) + (w.dz[k + 1] ?? w.dz[k] ?? 0) * t) / 10;
   }
   public isElevated(w: RoadWay): boolean { return !!w.dz; }
+  /** Designed surface height of a way (profile y[] from the world build, centimetres) at segment s (point-list index), fraction t. */
+  public roadY(w: RoadWay, s: number, t: number, qx: number, qz: number): number {
+    if (!w.y) return this.calculateRawTerrainHeight(qx, qz) + WorldBuilder.ROAD_LIFT[w.c] + this.dzAt(w, s, t);
+    const k = s / 2, a = w.y[k] ?? 0, b = w.y[k + 1] ?? a; return (a + (b - a) * t) / 100 - WorldBuilder.DATUM + WorldBuilder.ROAD_LIFT[w.c];
+  }
 
   /**
    * The drivable surface under (x,z). Roads can be stacked (overpasses), so when a height hint is given the
@@ -281,7 +288,7 @@ export class WorldBuilder {
         if (d2 >= lim * lim) continue;
         const d = Math.sqrt(d2);
         const dzv = this.dzAt(w, s, t), elev = dzv > 0.25;
-        const h = this.calculateRawTerrainHeight(elev ? qx : x, elev ? qz : z) + WorldBuilder.ROAD_LIFT[w.c] + dzv; // decks are flat across their width
+        const h = w.y ? this.roadY(w, s, t, qx, qz) : this.calculateRawTerrainHeight(elev ? qx : x, elev ? qz : z) + WorldBuilder.ROAD_LIFT[w.c] + dzv; // decks are flat across their width
         const cand: Surf = { way: w, h, elev, px: qx, pz: qz, d };
         if (!lowest || h < lowest.h) lowest = cand;
         if (yHint !== undefined && h > yHint + 1.5) continue;
@@ -366,7 +373,7 @@ export class WorldBuilder {
         const qx = ax + t * dx, qz = az + t * dz2, lim = w.w / 2 + 0.25 + r;
         if ((x - qx) * (x - qx) + (z - qz) * (z - qz) >= lim * lim) continue;
         if (!span) { if (this.dzAt(w, s, t) > 2.5) continue; return true; }   // a ground object under a high deck is not on that deck
-        const h = this.calculateRawTerrainHeight(qx, qz) + WorldBuilder.ROAD_LIFT[w.c] + this.dzAt(w, s, t);
+        const h = this.roadY(w, s, t, qx, qz);
         if (y1! > h + 0.12 && y0! < h + 5) return true;
       }
     }
@@ -813,12 +820,12 @@ export class WorldBuilder {
 
     for (const w of this.roadWays) {
       // resample to <= 16 m
-      const pts: [number, number][] = []; const dzs: number[] = []; const dzv = w.dz ? w.dz.map((v) => v / 10) : null;
+      const pts: [number, number][] = []; const dzs: number[] = []; const ys: number[] = []; const dzv = w.dz ? w.dz.map((v) => v / 10) : null, yv = w.y ? w.y.map((v) => v / 100 - WorldBuilder.DATUM) : null;
       for (let i = 0; i + 1 < w.p.length; i += 2) {
         const x = w.p[i] / 10, z = w.p[i + 1] / 10;
-        if (i === 0) { pts.push([x, z]); dzs.push(dzv ? dzv[0] : 0); continue; }
+        if (i === 0) { pts.push([x, z]); dzs.push(dzv ? dzv[0] : 0); ys.push(yv ? yv[0] : 0); continue; }
         const [px, pz] = pts[pts.length - 1]; const L = Math.hypot(x - px, z - pz), n = Math.max(1, Math.ceil(L / 8));
-        for (let k = 1; k <= n; k++) { pts.push([px + ((x - px) * k) / n, pz + ((z - pz) * k) / n]); dzs.push(dzv ? dzv[i / 2 - 1] + (dzv[i / 2] - dzv[i / 2 - 1]) * (k / n) : 0); }
+        for (let k = 1; k <= n; k++) { pts.push([px + ((x - px) * k) / n, pz + ((z - pz) * k) / n]); dzs.push(dzv ? dzv[i / 2 - 1] + (dzv[i / 2] - dzv[i / 2 - 1]) * (k / n) : 0); ys.push(yv ? yv[i / 2 - 1] + (yv[i / 2] - yv[i / 2 - 1]) * (k / n) : 0); }
       }
       if (pts.length < 2) continue;
       const hw = w.w / 2; const L: [number, number][] = [], R: [number, number][] = [];
@@ -831,9 +838,10 @@ export class WorldBuilder {
       const matKey = isWater ? 'water' : (isDirt ? 'dirt' : 'asph');
       const y0 = YOFF[w.c], dash = w.w >= 6.2;
       // deck heights: elevated sections are flat across their width (terrain at the centreline + lift + overpass dz)
-      const yc = pts.map((p, i) => this.calculateRawTerrainHeight(p[0], p[1]) + y0 + dzs[i]);
-      const yl = L.map((p, i) => (dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
-      const yr = R.map((p, i) => (dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
+      // designed profile: flat across the width, the terrain was conformed to it in the build (cut / fill)
+      const yc = pts.map((p, i) => (yv ? ys[i] + y0 : this.calculateRawTerrainHeight(p[0], p[1]) + y0 + dzs[i]));
+      const yl = L.map((p, i) => (yv || dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
+      const yr = R.map((p, i) => (yv || dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
       if (w.br && w.c <= 6) { const maxDz = Math.max(...dzs); this.bridges.addWay(pts, L, R, yl, yr, yc, hw, !w.bk && maxDz > 0.25, w); }
       let cum = 0;
       for (let i = 0; i + 1 < pts.length; i++) {

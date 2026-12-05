@@ -27,6 +27,8 @@ export class CameraRig {
   public shake = 0;
   /** Accessibility: no crash shake. */
   public reduceMotion = false;
+  /** Fixed inspection camera (debug hook `cam`): world position + look-at point; null = normal rig. */
+  public override: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   public applyShake(dt: number): void {
     if (this.shake < 0.004 || this.reduceMotion) { this.shake = 0; return; }
     const a = this.shake; this.camera.position.x += (Math.random() - 0.5) * a; this.camera.position.y += (Math.random() - 0.5) * a; this.camera.position.z += (Math.random() - 0.5) * a;
@@ -65,6 +67,7 @@ export class CameraRig {
     speedKmh: number,
     isLookingBack = false
   ): void {
+    if (this.override) { this.camera.position.copy(this.override.pos); this.camera.lookAt(this.override.look); return; }   // test/inspection camera
     if (this.mode === 'PHOTO_FREE') {
       // Free orbit around car
       const x = vehiclePos.x + this.photoDistance * Math.sin(this.photoPhi) * Math.sin(this.photoTheta);

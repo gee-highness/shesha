@@ -116,7 +116,6 @@ def roof_shape(g, area):
     ROOF_SHAPE[0] += 1; return 0
 # ---------------- DEM -> Int16 decimetres
 dem = json.load(open(dem_path))
-open(f"{out}/height.bin", "wb").write(struct.pack(f"<{len(dem['h'])}h", *[int(round(h * 10)) for h in dem["h"]]))
 
 # ---------------- roads
 CL = {"motorway": 0, "motorway_link": 0, "trunk": 1, "trunk_link": 1, "primary": 2, "primary_link": 2,
@@ -413,6 +412,14 @@ bays = 0
 for r in roads:
     if 3 <= r["c"] <= 5 and not r["u"] and not r["b"] and way_density(r) >= 7 and not (r["o"] and r["w"] > 8):
         r["w"] = round(r["w"] + 4.8, 1); r["bay"] = 1; bays += 1
+# ---------------- vertical alignment (docs/CIVIL_PLAN.md phase 1): designed profile y[] per road, terrain conformed to it
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import road_profile
+_req = dict(req)
+roads, dem_hc, prof_stats = road_profile.solve(roads, dem, _req, [-0.04, -0.04, -0.05, -0.06, -0.07, -0.08, -0.1, -0.1, -0.12, -0.3])
+print("road profile:", prof_stats)
+open(f"{out}/height.bin", "wb").write(struct.pack(f"<{len(dem_hc)}h", *[int(round(h * 10)) for h in dem_hc]))
+dem["h"] = dem_hc
 json.dump({"roads": roads, "water": water_polys, "rails": rails, "crossings": level_x}, open(f"{out}/roads.json", "w"), separators=(",", ":"))
 print("parking-lane streets", bays)
 def pip(g, x, z):

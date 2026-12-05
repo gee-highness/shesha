@@ -63,6 +63,7 @@
 - M4 ragdoll-lite: knocked-down avatar tumbles while airborne/sliding, lies flat, then pushes up over last 0.7 s (on-foot.ts draw). Tested scripts/shots/ragdoll.js (get-up pitch 1.57->0). Not a joint ragdoll; peds are not ragdolled yet.
 - M5 cover: crouch against wall/prop (within 20 cm) = inCover, hurt() x0.35, HUD shows COVER. Tested scripts/shots/cover.js. No cover-to-cover moves/blind fire yet.
 - M4 vault/mantle (on-foot.ts): jump into a ledge = vault (vaults++), blocked wall-high step + jump + W = mantle (climbs++). Tested: scripts/shots/vault.js (1.6 m ledge reached, vaults=1; mantle branch itself untested).
+- CIVIL phase 1+2 DONE (docs/CIVIL_PLAN.md §0b): designed vertical profile `y[]` per road (scripts/road_profile.py, exact grade envelope, bridge decks <= 7.5 %, overpass clearance vs solved lower road), terrain conformed to roads in height.bin, client reads y[] (WorldBuilder.roadY, DATUM 610) for physics, mesh, clearance volume, traffic. Audit gate green (0 over limit, was 596 stretches > 30 %, worst 134 %). Acceptance: scripts/shots/bridge_drive.js (drive every bridge at 60 km/h). roads.json now 10.5 MB raw / 3.8 MB gzip (densified to 10 m). Not done: phase 3 (piers/abutments from the solved profile; bridge-builder still uses its old layout), 4-6, superelevation, cross-fall.
 ## Next
 1. Owner: PR branch → main and run Release with tag `v0.8.0` (version already bumped: package.json, lock, gradle versionCode 9).
 2. M1 polish: noon still slightly flat (consider ACES vs AgX A/B), golden-hour grade stronger; real-device perf numbers vs §2.9.

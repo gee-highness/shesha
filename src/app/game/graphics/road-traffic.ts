@@ -259,12 +259,10 @@ export class RoadTraffic {
       if (a.routed) { a.wT = (a.wT ?? 0) - dt; if (a.wT <= 0) { a.wT = 0.7 + Math.random() * 0.4; const wy = this.world.roadAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t); if (wy) { a.w += (wy.w - a.w) * 0.6; a.lift = this.world.roadLift(wy.c); const lim = wy.ms ? (wy.ms * 0.95) / 3.6 : wy.c <= 2 ? 18 : wy.c <= 4 ? 13 : 9; a.cruise += (Math.min(lim, (wy.c <= 2 ? 15 : 9) + (ai % 7)) - a.cruise) * 0.5; } } }
       const off = Math.min(a.w / 4, 2.2) - (a.lat ?? 0); // keep left; overtaking pulls out to the right
       const x = x0 + (x1 - x0) * t + dz * off, z = z0 + (z1 - z0) * t - dx * off;
-      const dzI = a.dzs.length > i + 1 ? a.dzs[i] + (a.dzs[i + 1] - a.dzs[i]) * t : 0, elev = dzI > 0.25;
-      const yH = a.obj.position.y + 1.2;
-      const tg = (px: number, pz: number) => a.routed ? this.world.groundHeightAt(px, pz, yH) - (a.lift ?? 0.1) : this.world.calculateRawTerrainHeight(elev ? x : px, elev ? z : pz);
-      const h = tg(x, z) + (a.lift ?? 0.1) + dzI;
-      const sl = a.routed ? 0 : (a.dzs[i + 1] - a.dzs[i]) / L * 1.6;
-      const hf = tg(x + dx * 1.6, z + dz * 1.6) + (a.lift ?? 0.1) + dzI + sl, hb = tg(x - dx * 1.6, z - dz * 1.6) + (a.lift ?? 0.1) + dzI - sl;
+      // designed road profile (world.roadSurface reads way.y); the height hint keeps cars on their own layer at overpasses
+      const yH = Math.hypot(a.obj.position.x - x, a.obj.position.z - z) > 6 ? undefined : a.obj.position.y + 1.2;
+      const tg = (px: number, pz: number) => this.world.groundHeightAt(px, pz, yH);
+      const h = tg(x, z), hf = tg(x + dx * 1.6, z + dz * 1.6), hb = tg(x - dx * 1.6, z - dz * 1.6);
       a.obj.position.set(x, h, z); a.obj.userData['hd'] = [dx, dz];
       a.obj.quaternion.setFromAxisAngle(up, Math.atan2(dx, dz)).multiply(this.qT.setFromAxisAngle(this.xV, -Math.atan2(hf - hb, 3.2)));
       const dp = Math.hypot(x - px, z - pz), near = dp < 75, car = a.obj.userData['car'] as THREE.Object3D | undefined, proxy = a.obj.userData['proxy'] as THREE.Object3D | undefined;
