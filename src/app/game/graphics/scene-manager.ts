@@ -15,6 +15,7 @@ import { Police, type Crime } from './police';
 import { Wildlife } from './wildlife';
 import { CarDamage } from './car-damage';
 import { Clutter } from './clutter';
+import { Train } from './train';
 import { Landmarks } from './landmarks';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
@@ -69,6 +70,7 @@ export class SceneManager {
   private modelWheelY: number[] = [];
   private modelRadius = 0.33;
   private roadTraffic?: RoadTraffic;
+  public train?: Train;
   public police?: Police;
   public wildlife?: Wildlife;
   public damage = new CarDamage();
@@ -130,7 +132,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); new Landmarks(this.scene, this.worldBuilder); });
+    this.worldBuilder.onReady(() => { this.train = new Train(this.scene, this.worldBuilder, this.worldBuilder.railLines); this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); new Landmarks(this.scene, this.worldBuilder); });
   }
 
   private detectSoftwareGl(): void {
@@ -351,7 +353,7 @@ export class SceneManager {
     { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['exposure'] = () => this.exposureInfo; sh['wet'] = (v: number) => { LAMP.uWet.value = v; this.wetTarget = v; }; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
     this.signals?.update(dt);
     this.updateDynamicEmitters(vehicle);
-    this.roadTraffic?.update(dt, fp.x, fp.z);
+    this.roadTraffic?.update(dt, fp.x, fp.z); this.train?.update(dt, fp.x, fp.z);
     if (this.pedestrians) {   // people collide with the player's car and every other car; the player's car feels the hit
       const fq = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.quaternion), cfg = vehicle.config;
       const me: CarBody = { id: -1, x: vehicle.position.x, z: vehicle.position.z, yaw: Math.atan2(fq.x, fq.z), hl: (cfg.bodyLengthM ?? cfg.wheelBaseM + 1.9) / 2, hw: (cfg.bodyWidthM ?? cfg.trackWidthM + 0.28) / 2, vx: vehicle.velocity.x, vz: vehicle.velocity.z, w: vehicle.angularVelocity.y, mass: cfg.massKg };
@@ -474,10 +476,10 @@ export class SceneManager {
   /** Surface height under a vehicle (sent to other players so their copy of our car sits on the road). */
   public groundUnder(v: RaycastVehicle): number { return this.worldBuilder.groundHeightAt(v.position.x, v.position.z, v.position.y); }
   /** Every other vehicle as an oriented box: traffic, racers, other players. */
-  public carBodies(): CarBody[] { return [...(this.roadTraffic?.bodies() ?? []), ...(this.police?.bodies() ?? []), ...(this.race?.bodies() ?? []), ...(this.remotes?.bodies() ?? [])]; }
+  public carBodies(): CarBody[] { return [...(this.roadTraffic?.bodies() ?? []), ...(this.police?.bodies() ?? []), ...(this.race?.bodies() ?? []), ...(this.remotes?.bodies() ?? []), ...(this.train?.bodies() ?? [])]; }
   /** Hand the impulses from the player's crashes to the cars that were hit. */
-  public applyCarHits(hits: CarHit[]): void { for (const h of hits) { if (h.id < 2000) this.roadTraffic?.applyHit(h); else if (h.id < 3000) this.race?.hit(h.id, h.speed); else if (h.id >= 4000) { this.police?.hit(h.id, h.speed); if (h.speed > 2) this.reportCrime('ram-police', h.speed); } } }
-  public hitTraffic(id: number, impact: number): void { if (id >= 4000) { this.police?.hit(id, impact); return; } if (id >= 3000) return; if (id >= 2000) this.race?.hit(id, impact); else this.roadTraffic?.hit(id, impact); }
+  public applyCarHits(hits: CarHit[]): void { for (const h of hits) { if (h.id >= 9000) continue; if (h.id < 2000) this.roadTraffic?.applyHit(h); else if (h.id < 3000) this.race?.hit(h.id, h.speed); else if (h.id >= 4000) { this.police?.hit(h.id, h.speed); if (h.speed > 2) this.reportCrime('ram-police', h.speed); } } }
+  public hitTraffic(id: number, impact: number): void { if (id >= 9000) return; if (id >= 4000) { this.police?.hit(id, impact); return; } if (id >= 3000) return; if (id >= 2000) this.race?.hit(id, impact); else this.roadTraffic?.hit(id, impact); }
   /** Crime at the player's position: reported if a pedestrian (40 m) or a police unit sees it. */
   public reportCrime(c: Crime, _sev = 1): void {
     const f = this.focus ?? this.playerPos; this.police?.crime(c, f.x, f.z, (this.pedestrians?.witnesses(f.x, f.z, 40) ?? 0) > 0);
