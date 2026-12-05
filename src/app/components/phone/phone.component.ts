@@ -116,6 +116,8 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
   `,
 })
 export class PhoneComponent {
+  readonly openTo = input<string>('home');
+  ngOnInit(): void { const a = this.openTo() as App; if (a !== 'home') this.app.set(a); }
   progress = inject(ProgressService);
   missions = input<MissionDef[]>([]);
   arsenal = input<Arsenal | null>(null);

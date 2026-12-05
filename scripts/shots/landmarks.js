@@ -1,9 +1,12 @@
-// M3: hero landmarks visible beside the named places.
+// Look at each hero landmark from 60 m: screenshot /tmp/lm-<name>.png
 const { chromium } = require('playwright');
-(async()=>{ const b = await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader']}); const p = await b.newPage({viewport:{width:1000,height:600}});
+(async()=>{ const b = await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader']}); const p = await b.newPage({viewport:{width:900,height:550}});
 p.on('pageerror', e => console.log('PERR', e.message));
-await p.goto('http://localhost:4300/?fresh'); await p.waitForSelector('button.go:not([disabled])',{timeout:150000}); await p.keyboard.press('Enter'); await p.waitForTimeout(8000);
-console.log('landmarks', await p.evaluate(() => { const n = []; window.__shesha.scene.traverse(o => { if (o.name.startsWith('landmark-')) n.push(o.name + '@' + Math.round(o.position.x) + ',' + Math.round(o.position.y) + ',' + Math.round(o.position.z)); }); return n.join(' '); }));
-await p.evaluate(() => window.__shesha.tpRoad(-30, 48)); await p.waitForTimeout(5000);
-await p.screenshot({path: process.argv[2] || '/tmp/landmark.png'});
+await p.goto('http://localhost:4300'); await p.waitForSelector('button.go:not([disabled])',{timeout:150000}); await p.keyboard.press('Enter'); await p.waitForTimeout(8000);
+for (const k of process.argv.slice(2)) {
+  const s = await p.evaluate((k) => window.__shesha.wb.meta.snaps[k], k);
+  await p.evaluate(([x, z]) => window.__shesha.tpRoad(x + 38, z + 22), s); await p.waitForTimeout(7000);
+  const found = await p.evaluate((k) => !!window.__shesha.scene.getObjectByName('landmark-' + k), k);
+  console.log(k, 'landmark in scene:', found); await p.screenshot({path: `/tmp/lm-${k}.png`});
+}
 await b.close(); })();

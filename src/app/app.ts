@@ -124,6 +124,7 @@ export class App implements AfterViewInit, OnDestroy {
   readonly showCars = signal<boolean>(false);
   readonly showPadSetup = signal<boolean>(false);
   readonly showPhone = signal<boolean>(false);
+  readonly phoneApp = signal<string>('home');
   readonly currentCar = signal<CarDef>(DEFAULT_CAR);
 
   public onChooseCar(def: CarDef): void {
@@ -678,7 +679,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyZ') { this.fireHeld = true; this.shoot(); return; }
     if (this.foot?.active) { const dg = /^Digit([1-9])$/.exec(event.code); if (dg && !this.raceSvc.menu()) { this.arsenal.select(+dg[1] - 1); return; } if (event.code === 'KeyR') { this.arsenal.reload(); return; } if (event.code === 'KeyC') { this.keyCrouch = !this.keyCrouch; return; } }
     if (event.code === 'Backslash') { this.radio.cycle(); this.raceSvc.flash(this.radio.now(), 2500); return; }
-    if (event.code === 'KeyU') { this.showPhone.update((v) => !v); return; }
+    if (event.code === 'KeyU') { this.phoneApp.set('home'); this.showPhone.update((v) => !v); return; }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { this.keySprint = true; return; }
     switch (event.code) {
       case 'ArrowLeft':
@@ -780,6 +781,10 @@ export class App implements AfterViewInit, OnDestroy {
       this.sceneManager.focus = this.foot.pos; return;
     }
     const p = this.foot.pos, dOwn = Math.hypot(p.x - v.position.x, p.z - v.position.z) - W / 2;
+    if (dOwn > 3 && !backToCar) {   // at a shop front (mall / market / supermarket): E opens the clothes & barber app
+      const shop = (wb.meta.pois ?? []).find((q) => ['mall', 'marketplace', 'supermarket', 'convenience', 'clothes', 'hairdresser'].includes(q.k) && Math.hypot(q.p[0] - p.x, q.p[1] - p.z) < 18);
+      if (shop) { this.phoneApp.set('style'); this.showPhone.set(true); this.raceSvc.flash(`${shop.n}: clothes and barber`, 1800); return; }
+    }
     if (dOwn > 3 && !backToCar) {   // not by our car: carjack a traffic car within reach (the driver flees; the car is ours)
       const t = this.sceneManager.takeTrafficCar(p.x, p.z, 3);
       if (!t) { this.raceSvc.flash('No car within reach.', 1200); return; }

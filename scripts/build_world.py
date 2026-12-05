@@ -677,7 +677,7 @@ pts = load("points")
 pts3 = [e for e in load3("points3") if e.get("type") == "node" and "tags" in e]
 places = [{"n": e["tags"]["name"], "k": e["tags"]["place"], "p": [round(v, 1) for v in P(e["lat"], e["lon"])]}
           for e in pts if e["tags"].get("place") in ("city", "town", "suburb", "village", "neighbourhood", "hamlet")]
-KEEP = ("mall", "supermarket", "marketplace", "fuel", "hospital", "bus_station", "school", "college", "university", "place_of_worship", "bank", "police", "restaurant", "fast_food", "convenience")
+KEEP = ("mall", "supermarket", "marketplace", "fuel", "hospital", "bus_station", "school", "college", "university", "place_of_worship", "bank", "police", "restaurant", "fast_food", "convenience", "hotel", "attraction", "clothes", "hairdresser", "cinema", "casino", "pharmacy", "library", "townhall", "courthouse", "post_office", "museum", "guest_house", "hostel", "theatre", "nightclub", "bar", "cafe")
 pois = []
 for e in pts:
     t = e["tags"]; k = t.get("amenity") or t.get("shop") or t.get("tourism")

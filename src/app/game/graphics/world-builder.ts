@@ -1080,7 +1080,7 @@ export class WorldBuilder {
 
   // ------------------------------------------------------------------ labels
   private buildLabels(scene: THREE.Scene): void {
-    const shown = this.meta.pois.filter((p) => Math.hypot(p.p[0], p.p[1]) < 3200 && ['mall', 'supermarket', 'marketplace', 'hospital', 'bus_station', 'fuel', 'college', 'university'].includes(p.k)).slice(0, 40);
+    const shown = this.meta.pois.filter((p) => ['mall', 'supermarket', 'marketplace', 'hospital', 'bus_station', 'college', 'university', 'hotel', 'attraction', 'casino', 'cinema', 'townhall', 'courthouse', 'museum'].includes(p.k) || (p.k === 'fuel' && Math.hypot(p.p[0], p.p[1]) < 3200)).slice(0, 130);
     for (const p of shown) {
       const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d')!;
       x.fillStyle = 'rgba(9,9,11,.78)'; x.beginPath(); x.roundRect(4, 8, 504, 80, 24); x.fill();
