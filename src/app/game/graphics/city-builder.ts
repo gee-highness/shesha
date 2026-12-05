@@ -287,7 +287,25 @@ export class CityBuilder {
   prime(): void { const sp = this.w.meta.spawn; this.stream(sp.x, sp.z, 1300, 1e9); }
 
   /** Called every frame: builds nearby chunks within a small time budget (keeps the frame rate smooth). */
-  update(px: number, pz: number): void { this.stream(px, pz, 1300, 1.6); }
+  update(px: number, pz: number): void { this.stream(px, pz, 1300, 1.6); if ((this.unloadT = (this.unloadT + 1) % 120) === 0) this.unload(px, pz); }
+
+  // ------------------------------------------------------------------ unloading (big map: keep memory bounded)
+  private built = new Map<string, { list: Bld[]; objs: THREE.Object3D[] }>(); private everBuilt = new Set<string>();
+  private curKey = ''; private noCol = false; private unloadT = 0; unloaded = 0;
+  private static readonly NOOP_COL = { addPolygon: () => true, addCircle: () => true };
+  /** Colliders are permanent (cheap, grid-indexed): a chunk rebuilt after unloading must not add them twice. */
+  private get col(): Pick<WorldBuilder['collision'], 'addPolygon' | 'addCircle'> { return this.noCol ? (CityBuilder.NOOP_COL as unknown as Pick<WorldBuilder['collision'], 'addPolygon' | 'addCircle'>) : this.w.collision; }
+  private reg(o: THREE.Object3D, cx: number, cz: number, r: number, far: number, key: string): void { this.w.registerChunk(o, cx, cz, r, far); this.built.get(key)?.objs.push(o); }
+  /** Chunks more than 2.6 km away give their meshes back and go back to the pending list (rebuilt on approach). */
+  private unload(px: number, pz: number): void {
+    if (this.cur || this.emitQ.length) return;
+    this.built.forEach((b, key) => {
+      const [ix, iz] = key.split(',').map(Number), d = Math.hypot((ix + 0.5) * CH - px, (iz + 0.5) * CH - pz);
+      if (d < 2600) return;
+      for (const o of b.objs) this.w.unregisterChunk(o);
+      this.built.delete(key); this.pending.set(key, b.list); this.unloaded++;
+    });
+  }
 
   private stream(px: number, pz: number, radius: number, budgetMs: number): void {
     const t0 = performance.now();
@@ -301,7 +319,8 @@ export class CityBuilder {
           if (d < bd) { bd = d; bestKey = key; }
         });
         if (!bestKey) return;
-        this.cur = { list: this.pending.get(bestKey)!, i: 0 }; this.pending.delete(bestKey);
+        this.cur = { list: this.pending.get(bestKey)!, i: 0 }; this.pending.delete(bestKey); this.curKey = bestKey; this.noCol = this.everBuilt.has(bestKey);
+        this.built.set(bestKey, { list: this.cur.list, objs: [] }); this.everBuilt.add(bestKey);
       }
       const c = this.cur;
       while (c.i < c.list.length) { this.addBuilding(c.list[c.i++]); if ((c.i & 7) === 0 && performance.now() - t0 > budgetMs) return; }
@@ -310,11 +329,11 @@ export class CityBuilder {
     }
   }
 
-  private emitQ: { buf: GeoBuf; mk: string; cx: number; cz: number; sz: number }[] = [];
+  private emitQ: { buf: GeoBuf; mk: string; cx: number; cz: number; sz: number; key: string }[] = [];
   private emitWalls(): void {
     this.walls.forEach((m, key) => {
       const [szs, rest] = key.split(':'); const sz = Number(szs); const [ix, iz] = rest.split(',').map(Number);
-      m.forEach((buf, mk) => { if (!buf.empty) this.emitQ.push({ buf, mk, cx: (ix + 0.5) * sz, cz: (iz + 0.5) * sz, sz }); });
+      m.forEach((buf, mk) => { if (!buf.empty) this.emitQ.push({ buf, mk, cx: (ix + 0.5) * sz, cz: (iz + 0.5) * sz, sz, key: this.curKey }); });
     });
     this.walls.clear();
   }
@@ -324,7 +343,7 @@ export class CityBuilder {
       const q = this.emitQ.shift()!; const card = q.mk === 'card', isProp = q.mk === 'props' || q.mk === 'sign' || card;
       const mesh = new THREE.Mesh(q.buf.toGeometry(q.mk !== 'sign', !isProp), card ? this.mats['props'] : this.mats[q.mk]);
       mesh.name = 'bld:' + q.mk; mesh.castShadow = false; mesh.receiveShadow = true;
-      this.w.registerChunk(mesh, q.cx, q.cz, q.sz * 0.75, card ? 1250 : isProp ? 230 : 520); if (card) mesh.userData['near'] = 500; this.w.landmarksGroup.add(mesh);
+      this.reg(mesh, q.cx, q.cz, q.sz * 0.75, card ? 1250 : isProp ? 230 : 520, q.key); if (card) mesh.userData['near'] = 500; this.w.landmarksGroup.add(mesh);
       if (performance.now() - t0 > budgetMs) return false;
     }
     return true;
@@ -438,7 +457,7 @@ export class CityBuilder {
     }
 
     // collision footprint + tree rejection
-    if (use !== 17 && !w.overlapsRoad(pts, cx, cz)) w.collision.addPolygon(pts.flatMap((p) => [p[0], p[1]]), Math.min(...hs) - 1, top, roof === 'flat' && area > 30, true);
+    if (use !== 17 && !w.overlapsRoad(pts, cx, cz)) this.col.addPolygon(pts.flatMap((p) => [p[0], p[1]]), Math.min(...hs) - 1, top, roof === 'flat' && area > 30, true);
 
     // walled compound + hedge for houses in town (detail only when close)
     if ((use === 0 || use === 1 || use === 13) && area > 70 && Math.hypot(cx + 750, cz + 210) < 3400 && r < 0.8) this.compound(cx, cz, ocx, ocz, ux, uz, vx, vz, halfU, halfV, r, hs);
@@ -476,7 +495,7 @@ export class CityBuilder {
         this.box(pb, (a[0] + b[0]) / 2, w.calculateRawTerrainHeight((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) + 1.45, (a[1] + b[1]) / 2, len, 0.06, 0.06, ang, [0.09, 0.1, 0.11]);
       } else slab(pb, (px, pz) => w.calculateRawTerrainHeight(px, pz), a[0], a[1], b[0], b[1], 0.22, 1.75, tint, cap);
       const nx = -dz / len * 0.1, nz = dx / len * 0.1, tx = dx / len * len / 2, tz = dz / len * len / 2;
-      w.collision.addPolygon([mx - tx + nx, mz - tz + nz, mx + tx + nx, mz + tz + nz, mx + tx - nx, mz + tz - nz, mx - tx - nx, mz - tz - nz]);
+      this.col.addPolygon([mx - tx + nx, mz - tz + nz, mx + tx + nx, mz + tz + nz, mx + tx - nx, mz + tz - nz, mx - tx - nx, mz - tz - nz]);
     };
     sides.forEach((sd, i) => {
       if (i !== front) { wall(sd[0], sd[1]); return; }
@@ -564,7 +583,7 @@ export class CityBuilder {
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const wd = Math.min(20, len * 0.8), m = new THREE.Mesh(new THREE.PlaneGeometry(wd, wd * 0.293), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide }));
     m.position.set(mx + nx * 0.25, top - wd * 0.293 / 2 - 0.9, mz + nz * 0.25); m.rotation.y = Math.atan2(nx, nz); m.name = 'wall-name';
-    w.landmarksGroup.add(m); w.registerChunk(m, mx, mz, 12, 600);
+    w.landmarksGroup.add(m); this.reg(m, mx, mz, 12, 600, this.curKey);
   }
 
   private awning(b: GeoBuf, pts: [number, number][], i: number, hs: number[], r: number): void {
@@ -583,7 +602,7 @@ export class CityBuilder {
       b.vert(p1[0] + nx * out, yl, p1[1] + nz * out, -sn[0] / sl, -sn[1] / sl, -sn[2] / sl, 0, 0, [col[0] * 0.55, col[1] * 0.55, col[2] * 0.55]), b.vert(p0[0] + nx * out, yl, p0[1] + nz * out, -sn[0] / sl, -sn[1] / sl, -sn[2] / sl, 0, 0, [col[0] * 0.55, col[1] * 0.55, col[2] * 0.55])];
     b.tri(v2[0], v2[1], v2[2]); b.tri(v2[0], v2[2], v2[3]);
     if (vera) { const np = Math.max(2, Math.round(wdt / 4.5)); for (let k = 0; k < np; k++) { const t = np === 1 ? 0.5 : k / (np - 1); const px = p0[0] + tx * wdt * t + nx * (out - 0.2), pz = p0[1] + tz * wdt * t + nz * (out - 0.2);
-      this.box(b, px, y, pz, 0.14, yl - y, 0.14, Math.atan2(tz, tx), [0.4, 0.42, 0.45]); this.w.collision.addCircle(px, pz, 0.12); } }
+      this.box(b, px, y, pz, 0.14, yl - y, 0.14, Math.atan2(tz, tx), [0.4, 0.42, 0.45]); this.col.addCircle(px, pz, 0.12); } }
   }
   private nearTown(name: string, r: number, x: number, z: number): boolean { const t = (this.w.meta.snaps as Record<string, [number, number]> | undefined)?.[name]; return !!t && Math.hypot(t[0] - x, t[1] - z) < r; }
 
@@ -592,7 +611,7 @@ export class CityBuilder {
     const n = pts.length, a = pts[i], c = pts[(i + 1) % n]; const dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz); if (len < 14) return;
     const tx = dx / len, tz = dz / len, nx = tz, nz = -tx, rot = Math.atan2(tz, tx), y = (hs[i] + hs[(i + 1) % n]) / 2, D = 3.4, W = Math.min(len * 0.9, 50), s0 = (len - W) / 2;
     const steel = [0.14, 0.15, 0.17], at = (u: number, v: number): [number, number] => [a[0] + tx * (s0 + u) + nx * v, a[1] + tz * (s0 + u) + nz * v];
-    for (let u = 0; u <= W + 0.01; u += 5) { const [px, pz] = at(u, D); this.box(pb, px, y, pz, 0.2, 4.4, 0.2, rot, steel); this.w.collision.addCircle(px, pz, 0.15); }
+    for (let u = 0; u <= W + 0.01; u += 5) { const [px, pz] = at(u, D); this.box(pb, px, y, pz, 0.2, 4.4, 0.2, rot, steel); this.col.addCircle(px, pz, 0.15); }
     const [bx, bz] = at(W / 2, D); this.box(pb, bx, y + 4.35, bz, W, 0.2, 0.25, rot, steel);                      // front beam
     for (let u = 0.6; u < W; u += 1.3) { const [sx, sz] = at(u, D / 2); this.box(pb, sx, y + 4.5, sz, 0.1, 0.1, D, rot, steel); } // slats back to the wall
     const [tx0, tz0] = at(-2, -2.5); this.box(pb, tx0, top - 0.6, tz0, 5.5, 3.6 + r * 1.2, 5.5, rot, [0.09, 0.09, 0.11]);   // dark cladding tower
@@ -685,7 +704,7 @@ export class CityBuilder {
     // columns (2 rows) + pump islands with brand-coloured pumps
     const cols = Math.max(2, Math.round(W / 7)); const cs = W * 0.8 / (cols - 1);
     for (let k = 0; k < cols; k++) for (const sv of [-D * 0.28, D * 0.28]) {
-      const [px, pz] = P(-W * 0.4 + k * cs, sv); this.box(pb, px, y, pz, 0.45, H, 0.45, rot, br.body); this.w.collision.addCircle(px, pz, 0.35);
+      const [px, pz] = P(-W * 0.4 + k * cs, sv); this.box(pb, px, y, pz, 0.45, H, 0.45, rot, br.body); this.col.addCircle(px, pz, 0.35);
     }
     for (const su of [-W * 0.2, W * 0.2]) {
       const [ix, iz] = P(su, 0); this.box(pb, ix, y, iz, 6, 0.2, 1.3, rot, [0.55, 0.55, 0.57]);
@@ -694,7 +713,7 @@ export class CityBuilder {
     // price pylon at the road end of the forecourt
     const px0 = a[0] + tx * Math.min(len * 0.12, 3) + nx * 1.5, pz0 = a[1] + tz * Math.min(len * 0.12, 3) + nz * 1.5;
     this.pylon(pb, px0, y, pz0, rot, br, tx, tz);
-    this.w.collision.addCircle(px0, pz0, 0.8);
+    this.col.addCircle(px0, pz0, 0.8);
     if (br.flags) for (let k = 0; k < 4; k++) { // Galp: row of flagpoles
       const fx = a[0] + tx * (len * 0.3 + k * 2.2) + nx * 1.2, fz = a[1] + tz * (len * 0.3 + k * 2.2) + nz * 1.2;
       this.box(pb, fx, y, fz, 0.12, 6.5, 0.12, rot, [0.85, 0.85, 0.88]); this.box(pb, fx + tx * 0.6, y + 5.6, fz + tz * 0.6, 1.1, 0.7, 0.04, rot, k % 2 ? [0.95, 0.4, 0.13] : [1, 1, 1]);

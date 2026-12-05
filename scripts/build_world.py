@@ -659,7 +659,7 @@ ca = ca * (1 - 0.85 * core[..., None]) + np.array([134, 132, 126], np.float32) *
 ka[(np.clip((dens - 0.05) / 0.10, 0, 1) * soft > 0.5) & (ka != 8)] = 8
 if not REAL_GROUND: ca[_bm > 0.5] = ca[_bm > 0.5] * 0.8                                 # contact darkening under footprints
 col = Image.fromarray(ca.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)); cls = Image.fromarray(ka)
-col.save(f"{out}/groundcolor.png", optimize=True); cls.save(f"{out}/groundclass.png", optimize=True)
+col.convert("RGB").save(f"{out}/groundcolor.jpg", quality=88, optimize=True); cls.save(f"{out}/groundclass.png", optimize=True)
 # ---------------- trees from raster: density per m2 by ground class (5 forest, 8 gardens, 1 bushveld, 2 grass, 4 farmland)
 arr = np.array(cls); trees = []
 for cid, per_m2 in ((5, 1 / 350), (8, 1 / 1100), (1, 1 / 3200), (2, 1 / 6000), (4, 1 / 12000)):

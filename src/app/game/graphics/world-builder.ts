@@ -123,6 +123,11 @@ export class WorldBuilder {
   public registerChunk(obj: THREE.Object3D, cx: number, cz: number, r: number, far: number): void {
     obj.userData['far'] = far; obj.visible = false; this.visDirty = true; this.chunks.push({ obj, cx, cz, r, half: r / 1.5 });
   }
+  /** Drop a streamed chunk (city unloading): forget it, detach it and free its GPU geometry (materials are shared). */
+  public unregisterChunk(obj: THREE.Object3D): void {
+    const i = this.chunks.findIndex((c) => c.obj === obj); if (i >= 0) this.chunks.splice(i, 1);
+    obj.parent?.remove(obj); obj.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const mt = m.material as THREE.MeshStandardMaterial | undefined; if (mt && o.name === 'wall-name') { mt.map?.dispose(); mt.dispose(); } });
+  }
   public addFootprint(cx: number, cz: number, r: number): void {
     const gk = Math.floor(cx / 40) * 100003 + Math.floor(cz / 40); let l = this.bGrid.get(gk); if (!l) { l = []; this.bGrid.set(gk, l); } l.push(cx, cz, r);
   }
@@ -493,7 +498,7 @@ export class WorldBuilder {
     this.meta = meta;
     this.dem = Float32Array.from(new Int16Array(hbuf), (v) => v / 10);
     this.groundCls = await this.loadClassRaster(base + 'groundclass.png', meta.gw, meta.gh);
-    const groundTex = new THREE.TextureLoader().load(base + 'groundcolor.png');
+    const groundTex = new THREE.TextureLoader().load(base + 'groundcolor.jpg');
     groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = 8;
 
     this.roadWays = roads.roads;
