@@ -85,6 +85,7 @@ export class App implements AfterViewInit, OnDestroy {
   public hapticsService = inject(HapticsService);
   public settings = inject(SettingsService);
   public drive = inject(DriveStateService);
+  private hornCool = 0;
   public mp = inject(MultiplayerService);
   public raceSvc = inject(RaceService);
   private raceHooked = false; private raceAcc = 0;
@@ -333,6 +334,7 @@ export class App implements AfterViewInit, OnDestroy {
 
       this.raceTick(frameDelta);
       this.progress.tick(frameDelta);
+      { const tr = this.sceneManager.train; this.hornCool = Math.max(0, this.hornCool - frameDelta); if (tr?.horn && this.hornCool <= 0) { this.hornCool = 25; this.audioService.playTrainHorn(tr.nearest_); } }
 
       if (telem.backfirePop) {
         this.audioService.playBackfirePop();
@@ -673,7 +675,7 @@ export class App implements AfterViewInit, OnDestroy {
     if (event.code === 'KeyB') { this.keyHorn = true; this.drive.setHorn(true); return; }
     if (event.code === 'KeyO') {   // save at home (GTA IV style); the phone's Saves app is the menu save (GTA V style)
       const f = this.foot, hm = this.sceneManager.homes, id = f?.active ? hm?.homeAt(f.pos.x, f.pos.z) : null;
-      if (id && this.progress.props.includes('home-' + id)) { this.progress.save(0); this.raceSvc.flash('Game saved.', 2000); } else this.raceSvc.flash(this.progress.autosave() ? 'Autosave is on.' : 'Save at a home you own, or in the phone (U, Saves).', 2500);
+      if (id && this.progress.props.includes('home-' + id)) { const hr = this.envService.timeOfDayHours(); const night = hr >= 20 || hr < 5.5; if (night) { this.envService.setTimeOfDay(7); if (this.foot) { this.foot.health = 100; this.foot.stamina = 100; } } this.progress.save(0); this.raceSvc.flash(night ? 'Slept until 7:00. Game saved.' : 'Game saved.', 2200); } else this.raceSvc.flash(this.progress.autosave() ? 'Autosave is on.' : 'Save at a home you own, or in the phone (U, Saves).', 2500);
       return;
     }
     if (event.code === 'KeyK') { this.sceneManager.cameraRig.recentreLook(); return; }

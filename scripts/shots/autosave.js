@@ -14,5 +14,6 @@ const { chromium } = require('playwright');
   await p.evaluate(([h]) => { const f = window.__shesha.foot(); f.pos.x = h.door[0]; f.pos.z = h.door[1]; f.yaw = h.yaw; }, [h]); await p.keyboard.down('KeyW'); await p.waitForTimeout(13000); await p.keyboard.up('KeyW');
   console.log('inside', await p.evaluate(() => { const s = window.__shesha, f = s.foot(); return s.homes().homeAt(f.pos.x, f.pos.z); }), 'still unsaved', (await at()) === t2);
   await p.keyboard.press('KeyO'); await p.waitForTimeout(700); console.log('O at home saved', (await at()) > t2);
+  await p.evaluate(() => window.__shesha.env.setTimeOfDay(23)); await p.keyboard.press('KeyO'); await p.waitForTimeout(700); console.log('sleep -> hour', await p.evaluate(() => Math.round(window.__shesha.env.timeOfDayHours() * 10) / 10));
   await b.close();
 })();

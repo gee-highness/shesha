@@ -132,14 +132,17 @@ export class PedAvatars {
    * instanced, so every pedestrian beyond the full-character ring is still a V-Me person (one draw call per look, no box figures).
    */
   crowd: THREE.InstancedMesh[] = [];
+  /** Baked poses per look: 0 = standing, 1 / 2 = the two stride extremes of the walk cycle (so the far crowd visibly walks). */
+  static readonly CROWD_POSES = 3;
   buildCrowd(cap: number, looks = 8): void {
     if (!this.ready || this.crowd.length) return;
-    const v = new THREE.Vector3(), pose = walkCycle(0, 0);
-    for (let k = 0; k < Math.min(looks, LOOKS.length); k++) {
+    const v = new THREE.Vector3();
+    for (let k = 0; k < Math.min(looks, LOOKS.length); k++) for (let ps = 0; ps < PedAvatars.CROWD_POSES; ps++) {
       const look = LOOKS[k], tpl = this.templates.get(look.base) ?? this.templates.values().next().value!; const root = cloneSkinned(tpl);
+      const pose = walkCycle(ps === 2 ? 0.75 : 0.25, ps === 0 ? 0 : 1);
       const tint = { skin: new THREE.Color(look.skin).multiplyScalar(1.9), hair: new THREE.Color(look.hair).multiplyScalar(2.2), clothes: new THREE.Color(1, 1, 1).lerp(new THREE.Color(look.clothes).multiplyScalar(1.4), 0.55) };
       let atlas = this.atlases.get(look.base); if (!atlas) { atlas = buildAtlas(tpl); this.atlases.set(look.base, atlas); }
-      const m = mergeCharacter(root, atlas, tint); if (!m) continue; root.add(m);
+      const m = mergeCharacter(root, atlas, tint); if (!m) { this.crowd.push(new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 1)); this.crowd[this.crowd.length - 1].count = 0; continue; } root.add(m);
       root.traverse((o) => { const h = BONES[o.name], r = h ? pose[h] : undefined; if (r) o.quaternion.multiply(this.q.setFromEuler(this.eu.set(-r.x, r.y, -r.z))); });
       root.updateMatrixWorld(true); m.skeleton.update();
       const P = m.geometry.attributes['position'], out = new Float32Array(P.count * 3);
