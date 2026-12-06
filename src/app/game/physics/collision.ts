@@ -85,6 +85,11 @@ export class CollisionWorld {
     return true;
   }
 
+  /** Index of the polygon added last (for setPolyActive). */
+  lastPoly(): number { return this.polys.length - 1; }
+  /** Switch a polygon's blocking on / off (a locked door): off moves its height band out of reach. */
+  setPolyActive(i: number, active: boolean, y0: number, y1: number): void { if (i < 0 || i >= this.polys.length) return; this.polyY[i * 2] = active ? y0 : 1e9; this.polyY[i * 2 + 1] = active ? y1 : 1e9 + 1; }
+
   addCircle(x: number, z: number, r: number, y0 = -1e9, y1 = 1e9, keep = false): boolean {
     if (!keep && this.clear && this.clear(x, z, r, y0, y1)) { this.cut++; return false; }
     const idx = this.circles.length / 3; this.circles.push(x, z, r); this.circleY.push(y0, y1);

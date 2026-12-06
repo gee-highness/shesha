@@ -17,6 +17,7 @@ import { CarDamage } from './car-damage';
 import { Clutter } from './clutter';
 import { Train } from './train';
 import { Landmarks } from './landmarks';
+import { Homes } from './homes';
 import { Pedestrians } from './pedestrians';
 import { TrafficSignals } from './traffic-signals';
 import { QualityTier } from '../../services/settings.service';
@@ -132,7 +133,7 @@ export class SceneManager {
 
     this.particleSystem = new ParticleSystem(this.scene);
     this.weather = new Weather(this.scene);
-    this.worldBuilder.onReady(() => { this.train = new Train(this.scene, this.worldBuilder, this.worldBuilder.railLines); this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); new Landmarks(this.scene, this.worldBuilder); });
+    this.worldBuilder.onReady(() => { this.train = new Train(this.scene, this.worldBuilder, this.worldBuilder.railLines); this.signals = new TrafficSignals(this.scene, this.worldBuilder); this.roadTraffic = new RoadTraffic(this.scene, this.worldBuilder); this.roadTraffic.signals = this.signals; this.roadTraffic.graph = () => this.graphProvider?.(); this.race = new Race(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.pedestrians = new Pedestrians(this.scene, this.worldBuilder); this.pedestrians.setCount(this.pedFraction); this.grass = new Grass(this.scene, this.worldBuilder, ...this.grassDetail); this.police = new Police(this.scene, this.worldBuilder, () => this.graphProvider?.()); this.wildlife = new Wildlife(this.scene, this.worldBuilder); this.clutter = new Clutter(this.scene, this.worldBuilder); new Landmarks(this.scene, this.worldBuilder); this.homes = new Homes(this.scene, this.worldBuilder); });
   }
 
   private detectSoftwareGl(): void {
@@ -343,6 +344,10 @@ export class SceneManager {
   private modelSpins = [0, 0, 0, 0];
   /** Where the world centres (streaming, traffic, people, weather, shadows): the player on foot, or null = the car. */
   public focus: THREE.Vector3 | null = null;
+  /** Player houses (one per town), built once the world is ready. */
+  public homes?: Homes;
+  public ownedProps: () => string[] = () => [];
+  public onHomeEntered?: (id: string) => void;
   /** Velocity of the player on foot (for the police bust check). */
   public footVel = new THREE.Vector3();
   public syncVehicleVisuals(vehicle: RaycastVehicle, dt: number): void {
@@ -352,6 +357,7 @@ export class SceneManager {
     this.worldBuilder.update(fp.x, fp.z);
     { const sh = (window as unknown as { __shesha?: Record<string, unknown> }).__shesha!; sh['sig'] = this.signals; sh['exposure'] = () => this.exposureInfo; sh['wet'] = (v: number) => { LAMP.uWet.value = v; this.wetTarget = v; }; sh['top'] = (x?: number, z?: number, h = 400) => { this.topView = x === undefined ? null : { x, z: z!, h }; if (x === undefined) this.cameraRig.camera.up.set(0, 1, 0); }; }
     this.signals?.update(dt);
+    if (this.homes) { const e = this.homes.update(dt, this.focus ? { x: this.focus.x, z: this.focus.z } : null, this.ownedProps()); if (e) this.onHomeEntered?.(e); }
     this.updateDynamicEmitters(vehicle);
     this.roadTraffic?.update(dt, fp.x, fp.z); this.train?.update(dt, fp.x, fp.z);
     if (this.pedestrians) {   // people collide with the player's car and every other car; the player's car feels the hit

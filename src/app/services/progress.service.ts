@@ -15,6 +15,15 @@ export const PROPERTIES = [
   { id: 'shop-fairview', name: 'Tuck shop, Fairview', price: 40000, rent: 180 },
   { id: 'yard-matsapha', name: 'Scrap yard, Matsapha', price: 90000, rent: 450 },
   { id: 'hotel-ngwane', name: 'Guest house, Ngwane Park', price: 160000, rent: 900 },
+  // player homes (one unique house per town, enterable; see game/graphics/homes.ts): safe houses that heal and save, no rent
+  { id: 'home-manzini', name: 'Townhouse, Manzini', price: 60000, rent: 0 },
+  { id: 'home-matsapha', name: "Worker's cottage, Matsapha", price: 25000, rent: 0 },
+  { id: 'home-kwaluseni', name: 'Family house, Kwaluseni', price: 45000, rent: 0 },
+  { id: 'home-malkerns', name: 'Farmhouse, Malkerns', price: 85000, rent: 0 },
+  { id: 'home-ezulwini', name: 'Pool villa, Ezulwini', price: 220000, rent: 0 },
+  { id: 'home-lobamba', name: 'Homestead, Lobamba', price: 30000, rent: 0 },
+  { id: 'home-mbabane', name: 'Hillside house, Mbabane', price: 140000, rent: 0 },
+  { id: 'home-mantenga', name: 'Thatched lodge, Mantenga', price: 110000, rent: 0 },
 ];
 const KEY = 'shesha.save.', SLOTS = 3;
 const fresh = (): SaveGame => ({ v: 1, at: 0, cash: 2500, bank: 0, pos: null, car: null, hour: null, weather: null, stats: {} });

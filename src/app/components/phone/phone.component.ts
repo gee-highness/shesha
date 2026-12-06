@@ -76,7 +76,7 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
               <div class="text-[11px] text-zinc-400">Properties pay rent into your bank every minute.</div>
               @for (q of props; track q.id) {
                 <div class="rounded-xl bg-zinc-800 p-3 flex items-center gap-2">
-                  <div class="flex-1"><div class="font-bold">{{ q.name }}</div><div class="text-[11px] text-zinc-400">{{ progress.props.includes(q.id) ? 'Owned' : 'E' + q.price }} · rent E{{ q.rent }}/min</div></div>
+                  <div class="flex-1"><div class="font-bold">{{ q.name }}</div><div class="text-[11px] text-zinc-400">{{ progress.props.includes(q.id) ? 'Owned' : 'E' + q.price }} · {{ q.rent ? 'rent E' + q.rent + '/min' : 'safe house' }}</div></div>
                   @if (!progress.props.includes(q.id)) { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="buyProp(q.id)">Buy</button> }
                 </div>
               }
