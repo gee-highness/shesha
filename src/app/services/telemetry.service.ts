@@ -20,7 +20,7 @@ const createDefaultWheel = (name: 'FL' | 'FR' | 'RL' | 'RR', index: number): Whe
   isSkidding: false,
   surfaceClass: 11,
   surfaceName: 'Asphalt Highway',
-  surfaceGrip: 1.0,
+  surfaceGrip: 1.0, wearPct: 0, punctured: false, gripFactor: 1,
 });
 
 export const INITIAL_TELEMETRY: VehicleTelemetry = {

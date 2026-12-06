@@ -1,3 +1,4 @@
+import { waterMaterial } from './water';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetLibrary } from './asset-library';
@@ -28,7 +29,7 @@ import { PAVE_LIFT } from './street-constants';
 import { Forest } from './forest';
 import { TOWN_GROUND_DECL, TOWN_GROUND_APPLY } from './town-ground';
 type MaskUni = { uRoadMask: { value: THREE.Texture }; uMaskBox: { value: THREE.Vector4 }; uMaskOn: { value: number } };
-export interface RoadWay { c: number; w: number; u: number; o: number; n: string; p: number[]; sw?: number; bay?: number; dz?: number[]; br?: number; bk?: number; ms?: number; rg?: number; rb?: number }
+export interface RoadWay { c: number; w: number; u: number; o: number; n: string; p: number[]; sw?: number; bay?: number; dz?: number[]; y?: number[]; br?: number; bk?: number; ms?: number; rg?: number; rb?: number }
 
 import { GeoBuf } from './geo-buf';
 import { styledMaterial, StyleKind, STYLE_FUNCS, noiseTex } from './stylized';
@@ -72,6 +73,7 @@ export class WorldBuilder {
   public markMat?: THREE.MeshStandardMaterial; public asphMat?: THREE.MeshStandardMaterial;
   /** Lake/pond outlines (decimetres) for the map. */
   public waterPolys: number[][] = [];
+  public railLines: { p: number[] }[] = [];
   /** Garden trees produced by the procedural infill (merged into the tree pass). */
   public extraTrees: { x: number; z: number; c: number }[] = [];
   private readyCbs: (() => void)[] = [];
@@ -120,6 +122,11 @@ export class WorldBuilder {
   /** r = 1.5 x half-size of the chunk's square. */
   public registerChunk(obj: THREE.Object3D, cx: number, cz: number, r: number, far: number): void {
     obj.userData['far'] = far; obj.visible = false; this.visDirty = true; this.chunks.push({ obj, cx, cz, r, half: r / 1.5 });
+  }
+  /** Drop a streamed chunk (city unloading): forget it, detach it and free its GPU geometry (materials are shared). */
+  public unregisterChunk(obj: THREE.Object3D): void {
+    const i = this.chunks.findIndex((c) => c.obj === obj); if (i >= 0) this.chunks.splice(i, 1);
+    obj.parent?.remove(obj); obj.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const mt = m.material as THREE.MeshStandardMaterial | undefined; if (mt && o.name === 'wall-name') { mt.map?.dispose(); mt.dispose(); } });
   }
   public addFootprint(cx: number, cz: number, r: number): void {
     const gk = Math.floor(cx / 40) * 100003 + Math.floor(cz / 40); let l = this.bGrid.get(gk); if (!l) { l = []; this.bGrid.set(gk, l); } l.push(cx, cz, r);
@@ -210,9 +217,11 @@ export class WorldBuilder {
     const u = Math.max(0, Math.min(d.nx - 1.001, (x - d.x0) / d.step)), v = Math.max(0, Math.min(d.nz - 1.001, (z - d.z0) / d.step));
     const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
     const row = (jj: number) => WorldBuilder.cr(this.cell(i - 1, jj), this.cell(i, jj), this.cell(i + 1, jj), this.cell(i + 2, jj), fu);
-    return WorldBuilder.cr(row(j - 1), row(j), row(j + 1), row(j + 2), fv) - 610;
+    return WorldBuilder.cr(row(j - 1), row(j), row(j + 1), row(j + 2), fv) - WorldBuilder.DATUM;
   }
 
+  /** Game y = elevation above sea level minus this (Manzini datum). */
+  public static readonly DATUM = 610;
   private TS = 40; // terrain mesh spacing, metres (= the DEM step in meta.json)
   private tnx = 0; private tnz = 0; private tH!: Float32Array;
   private bakeHeightGrid(): void {
@@ -254,6 +263,11 @@ export class WorldBuilder {
     if (!w.dz) return 0; const k = s / 2; return ((w.dz[k] ?? 0) * (1 - t) + (w.dz[k + 1] ?? w.dz[k] ?? 0) * t) / 10;
   }
   public isElevated(w: RoadWay): boolean { return !!w.dz; }
+  /** Designed surface height of a way (profile y[] from the world build, centimetres) at segment s (point-list index), fraction t. */
+  public roadY(w: RoadWay, s: number, t: number, qx: number, qz: number): number {
+    if (!w.y) return this.calculateRawTerrainHeight(qx, qz) + WorldBuilder.ROAD_LIFT[w.c] + this.dzAt(w, s, t);
+    const k = s / 2, a = w.y[k] ?? 0, b = w.y[k + 1] ?? a; return (a + (b - a) * t) / 100 - WorldBuilder.DATUM + WorldBuilder.ROAD_LIFT[w.c];
+  }
 
   /**
    * The drivable surface under (x,z). Roads can be stacked (overpasses), so when a height hint is given the
@@ -274,7 +288,7 @@ export class WorldBuilder {
         if (d2 >= lim * lim) continue;
         const d = Math.sqrt(d2);
         const dzv = this.dzAt(w, s, t), elev = dzv > 0.25;
-        const h = this.calculateRawTerrainHeight(elev ? qx : x, elev ? qz : z) + WorldBuilder.ROAD_LIFT[w.c] + dzv; // decks are flat across their width
+        const h = w.y ? this.roadY(w, s, t, qx, qz) : this.calculateRawTerrainHeight(elev ? qx : x, elev ? qz : z) + WorldBuilder.ROAD_LIFT[w.c] + dzv; // decks are flat across their width
         const cand: Surf = { way: w, h, elev, px: qx, pz: qz, d };
         if (!lowest || h < lowest.h) lowest = cand;
         if (yHint !== undefined && h > yHint + 1.5) continue;
@@ -359,7 +373,7 @@ export class WorldBuilder {
         const qx = ax + t * dx, qz = az + t * dz2, lim = w.w / 2 + 0.25 + r;
         if ((x - qx) * (x - qx) + (z - qz) * (z - qz) >= lim * lim) continue;
         if (!span) { if (this.dzAt(w, s, t) > 2.5) continue; return true; }   // a ground object under a high deck is not on that deck
-        const h = this.calculateRawTerrainHeight(qx, qz) + WorldBuilder.ROAD_LIFT[w.c] + this.dzAt(w, s, t);
+        const h = this.roadY(w, s, t, qx, qz);
         if (y1! > h + 0.12 && y0! < h + 5) return true;
       }
     }
@@ -391,6 +405,10 @@ export class WorldBuilder {
     const rs = this.roadSurface(x, z, y); const road = rs?.way ?? null;
     const pt = road ? null : this.pavementTop(x, z), pave = pt !== null;
     let height = rs ? rs.h : this.calculateRawTerrainHeight(x, z) + (pt ?? 0);
+    if (!rs && !road && !pave && this.waters.length) {   // open water: the car sinks to the lake bed, which shelves away from the bank
+      const wy = this.waterAt(x, z);
+      if (wy !== null) { let din = 0; for (const r of [3, 6, 12]) if (this.waterAt(x + r, z) !== null && this.waterAt(x - r, z) !== null && this.waterAt(x, z + r) !== null && this.waterAt(x, z - r) !== null) din = r; height = Math.min(height, wy - 0.15 - Math.min(2.2, din * 0.18)); }
+    }
     if (rs && !rs.elev) height += this.bumpAt(x, z);
     if (road?.rg) height += 0.035 * Math.sin(x * 3.1 + z * 2.3) * Math.sin(x * 1.7 - z * 2.9) + 0.02 * Math.sin(x * 7.3 + z * 5.1); // washboard / potholes on roads tagged rough
     const e = 2.5; let normal: THREE.Vector3;
@@ -487,7 +505,7 @@ export class WorldBuilder {
     this.meta = meta;
     this.dem = Float32Array.from(new Int16Array(hbuf), (v) => v / 10);
     this.groundCls = await this.loadClassRaster(base + 'groundclass.png', meta.gw, meta.gh);
-    const groundTex = new THREE.TextureLoader().load(base + 'groundcolor.png');
+    const groundTex = new THREE.TextureLoader().load(base + 'groundcolor.jpg');
     groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = 8;
 
     this.roadWays = roads.roads;
@@ -504,6 +522,7 @@ export class WorldBuilder {
     this.city.build(scene, blds.b, blds.signs ?? []);
     this.streets = new StreetBuilder(this);
     this.streets.build(scene);
+    this.railLines = (roads.rails ?? []) as { p: number[] }[];
     new ExtrasBuilder(this, roads.rails ?? [], roads.crossings ?? []).build(scene);
     if (feats) { this.features = new FeaturesBuilder(this, feats as Features); this.features.build(); }
     this.flushProps();
@@ -621,7 +640,7 @@ export class WorldBuilder {
           float lum = mix(l1, 0.6 + (l1 - 0.35) * 0.45, urban);
           diffuseColor.rgb *= (0.45 + lum * 1.35) * (0.7 + l2 * 0.8);
           float lg = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-          diffuseColor.rgb = mix(vec3(lg), diffuseColor.rgb, 1.28) * mix(vec3(0.84, 0.92, 0.86), vec3(1.0), urban);
+          diffuseColor.rgb = mix(vec3(lg), diffuseColor.rgb, 1.28) * mix(vec3(0.95, 0.92, 0.74), vec3(1.0), urban);   // Eswatini veld: olive-gold, never cyan
           diffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0);
           { // real aerial photo (2 m/px) over the surveyed city; fades to the satellite colour at its ragged edge
             vec2 ouv = vec2((vW.x - uOrthoBox.x) / (uOrthoBox.y - uOrthoBox.x), 1.0 - (vW.z - uOrthoBox.z) / (uOrthoBox.w - uOrthoBox.z));
@@ -780,6 +799,7 @@ export class WorldBuilder {
 
   private buildRoads(scene: THREE.Scene): void {
     const asph = this.pbr('asphalt_02', 5, 0.88), dirt = this.pbr('gravel_road', 4, 0.95);
+    asph.userData['wear'] = true; dirt.userData['wear'] = true;
     for (const m of [asph, dirt]) {
       m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
     }
@@ -792,7 +812,7 @@ export class WorldBuilder {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
     };
     const mk = () => new THREE.MeshStandardMaterial({ map: markTex(), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
-    const water = new THREE.MeshStandardMaterial({ color: 0x3b6f8a, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.9 });
+    const water = waterMaterial();
     const mats: Record<string, THREE.Material> = { asph, dirt, mark: mk(), water };
     addLampLight(mats['mark']); this.markMat = mats['mark'] as THREE.MeshStandardMaterial; this.asphMat = asph as THREE.MeshStandardMaterial;
     const map = new Map<string, Map<string, GeoBuf>>();
@@ -800,12 +820,12 @@ export class WorldBuilder {
 
     for (const w of this.roadWays) {
       // resample to <= 16 m
-      const pts: [number, number][] = []; const dzs: number[] = []; const dzv = w.dz ? w.dz.map((v) => v / 10) : null;
+      const pts: [number, number][] = []; const dzs: number[] = []; const ys: number[] = []; const dzv = w.dz ? w.dz.map((v) => v / 10) : null, yv = w.y ? w.y.map((v) => v / 100 - WorldBuilder.DATUM) : null;
       for (let i = 0; i + 1 < w.p.length; i += 2) {
         const x = w.p[i] / 10, z = w.p[i + 1] / 10;
-        if (i === 0) { pts.push([x, z]); dzs.push(dzv ? dzv[0] : 0); continue; }
+        if (i === 0) { pts.push([x, z]); dzs.push(dzv ? dzv[0] : 0); ys.push(yv ? yv[0] : 0); continue; }
         const [px, pz] = pts[pts.length - 1]; const L = Math.hypot(x - px, z - pz), n = Math.max(1, Math.ceil(L / 8));
-        for (let k = 1; k <= n; k++) { pts.push([px + ((x - px) * k) / n, pz + ((z - pz) * k) / n]); dzs.push(dzv ? dzv[i / 2 - 1] + (dzv[i / 2] - dzv[i / 2 - 1]) * (k / n) : 0); }
+        for (let k = 1; k <= n; k++) { pts.push([px + ((x - px) * k) / n, pz + ((z - pz) * k) / n]); dzs.push(dzv ? dzv[i / 2 - 1] + (dzv[i / 2] - dzv[i / 2 - 1]) * (k / n) : 0); ys.push(yv ? yv[i / 2 - 1] + (yv[i / 2] - yv[i / 2 - 1]) * (k / n) : 0); }
       }
       if (pts.length < 2) continue;
       const hw = w.w / 2; const L: [number, number][] = [], R: [number, number][] = [];
@@ -818,9 +838,10 @@ export class WorldBuilder {
       const matKey = isWater ? 'water' : (isDirt ? 'dirt' : 'asph');
       const y0 = YOFF[w.c], dash = w.w >= 6.2;
       // deck heights: elevated sections are flat across their width (terrain at the centreline + lift + overpass dz)
-      const yc = pts.map((p, i) => this.calculateRawTerrainHeight(p[0], p[1]) + y0 + dzs[i]);
-      const yl = L.map((p, i) => (dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
-      const yr = R.map((p, i) => (dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
+      // designed profile: flat across the width, the terrain was conformed to it in the build (cut / fill)
+      const yc = pts.map((p, i) => (yv ? ys[i] + y0 : this.calculateRawTerrainHeight(p[0], p[1]) + y0 + dzs[i]));
+      const yl = L.map((p, i) => (yv || dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
+      const yr = R.map((p, i) => (yv || dzs[i] > 0.25 ? yc[i] : this.calculateRawTerrainHeight(p[0], p[1]) + y0));
       if (w.br && w.c <= 6) { const maxDz = Math.max(...dzs); this.bridges.addWay(pts, L, R, yl, yr, yc, hw, !w.bk && maxDz > 0.25, w); }
       let cum = 0;
       for (let i = 0; i + 1 < pts.length; i++) {
@@ -861,8 +882,34 @@ export class WorldBuilder {
     { const t = (mats['mark'] as THREE.MeshStandardMaterial).map!; t.repeat.set(1, 1); }
   }
 
+  private waters: { c: [number, number][]; y: number; x0: number; z0: number; x1: number; z1: number }[] = [];
+  /** Nearest open water to (x, z) within maxD metres: a point at least 'margin' m inside a lake / river, or null. */
+  public nearestWater(x: number, z: number, maxD: number, margin = 6): { x: number; z: number; y: number } | null {
+    let best: { x: number; z: number; y: number } | null = null, bd = maxD;
+    for (const w of this.waters) {
+      if (x < w.x0 - maxD || x > w.x1 + maxD || z < w.z0 - maxD || z > w.z1 + maxD) continue;
+      const nx = Math.max(6, Math.min(40, Math.round((w.x1 - w.x0) / 15))), nz = Math.max(6, Math.min(40, Math.round((w.z1 - w.z0) / 15)));
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+        const px = w.x0 + ((w.x1 - w.x0) * i) / nx, pz = w.z0 + ((w.z1 - w.z0) * j) / nz, d = Math.hypot(px - x, pz - z); if (d >= bd) continue;
+        const y = this.waterAt(px, pz); if (y === null) continue;
+        if ([[margin, 0], [-margin, 0], [0, margin], [0, -margin]].every(([ox, oz]) => this.waterAt(px + ox, pz + oz) !== null)) { bd = d; best = { x: px, z: pz, y }; }
+      }
+    }
+    return best;
+  }
+  /** Water surface height at (x, z) if it lies inside a lake / river polygon, else null. */
+  public waterAt(x: number, z: number): number | null {
+    let best: number | null = null;
+    for (const w of this.waters) {
+      if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) continue;
+      let ins = false; for (let i = 0, j = w.c.length - 1; i < w.c.length; j = i++) { const a = w.c[i], b = w.c[j]; if ((a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) ins = !ins; }
+      if (ins && (best === null || w.y > best)) best = w.y;
+    }
+    return best;
+  }
+
   private buildWater(scene: THREE.Scene, polys: { p: number[] }[]): void {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x35657f, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.92 });
+    const mat = waterMaterial();
     const buf = new GeoBuf();
     for (const wp of polys) {
       const c: THREE.Vector2[] = []; let minH = 1e9;
@@ -871,6 +918,7 @@ export class WorldBuilder {
       if (c.length < 3) continue;
       const tris = THREE.ShapeUtils.triangulateShape(c, []);
       const base = buf.pos.length / 3;
+      this.waters.push({ c: c.map((q) => [q.x, q.y] as [number, number]), y: minH - 0.05, x0: Math.min(...c.map((q) => q.x)), x1: Math.max(...c.map((q) => q.x)), z0: Math.min(...c.map((q) => q.y)), z1: Math.max(...c.map((q) => q.y)) });
       c.forEach((p) => buf.vert(p.x, minH - 0.05, p.y, 0, 1, 0, p.x * 0.05, p.y * 0.05, [1, 1, 1]));
       for (const t of tris) {
         const [a, b, d] = t; const cr = (c[b].x - c[a].x) * (c[d].y - c[a].y) - (c[b].y - c[a].y) * (c[d].x - c[a].x);
@@ -1018,7 +1066,7 @@ export class WorldBuilder {
         const tx = (bx - ax) / L, tz = (bz - az) / L;
         for (let s = (50 - acc) % 50; s < L; s += 50) {
           const x = ax + tx * s, z = az + tz * s;
-          if (Math.hypot(x, z) > 6500) continue;
+          { const bb = this.meta.bounds; if (x < bb[0] || x > bb[1] || z < bb[2] || z > bb[3]) continue; }
           if (real.length && real.some((r) => Math.abs(r.x - x) < 22 && Math.abs(r.z - z) < 22)) continue;
           const side = w.o ? 1 : (Math.floor(x / 50 + z / 50) % 2 ? 1 : -1);
           const nx = -tz * side, nz = tx * side, off = w.w / 2 + 1.4;
@@ -1047,7 +1095,7 @@ export class WorldBuilder {
 
   // ------------------------------------------------------------------ labels
   private buildLabels(scene: THREE.Scene): void {
-    const shown = this.meta.pois.filter((p) => Math.hypot(p.p[0], p.p[1]) < 3200 && ['mall', 'supermarket', 'marketplace', 'hospital', 'bus_station', 'fuel', 'college', 'university'].includes(p.k)).slice(0, 40);
+    const shown = this.meta.pois.filter((p) => ['mall', 'supermarket', 'marketplace', 'hospital', 'bus_station', 'college', 'university', 'hotel', 'attraction', 'casino', 'cinema', 'townhall', 'courthouse', 'museum'].includes(p.k) || (p.k === 'fuel' && Math.hypot(p.p[0], p.p[1]) < 3200)).slice(0, 130);
     for (const p of shown) {
       const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d')!;
       x.fillStyle = 'rgba(9,9,11,.78)'; x.beginPath(); x.roundRect(4, 8, 504, 80, 24); x.fill();

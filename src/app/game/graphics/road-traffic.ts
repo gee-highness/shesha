@@ -3,12 +3,12 @@ import { makeCar, PAINTS, CarKind } from './car-gen';
 import * as THREE from 'three';
 import { AssetLibrary } from './asset-library';
 import type { WorldBuilder } from './world-builder';
-import { type DynamicCollider, type CarBody, type CarHit, boxContact, carImpulse, yawInertia } from '../physics/collision';
+import { type CarBody, type CarHit, boxContact, carImpulse, yawInertia } from '../physics/collision';
 import type { TrafficSignals } from './traffic-signals';
 import type { RoadGraph } from '../road-graph';
 
 interface Crash { x: number; z: number; yaw: number; vx: number; vz: number; w: number; t: number }
-interface Agent { crash?: Crash; routed?: boolean; turn?: Float32Array; wT?: number; lift?: number; dzs: number[]; cruise: number; obj: THREE.Group; pts: number[]; seg: number; s: number; speed: number; w: number; cum: number[]; len: number; }
+interface Agent { pin?: number; lat?: number; latT?: number; slowT?: number; ovLead?: Agent; ovCount?: number; crash?: Crash; routed?: boolean; turn?: Float32Array; wT?: number; lift?: number; dzs: number[]; cruise: number; obj: THREE.Group; pts: number[]; seg: number; s: number; speed: number; w: number; cum: number[]; len: number; }
 
 /** Ambient traffic that drives the real OSM road geometry, on the left (Eswatini). */
 export class RoadTraffic {
@@ -61,11 +61,11 @@ export class RoadTraffic {
     this.addPublicTransport();
     this.prox = new THREE.InstancedMesh(RoadTraffic.silhouette(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), this.N + 9); this.prox.name = 'traffic-far'; this.prox.frustumCulled = false; this.prox.count = 0; this.scene.add(this.prox);
     // the real street mix: white/silver sedans, hatches, bakkies and SUVs (generated bodies, ~1.5k triangles, one material)
-    const MIX: CarKind[] = ['sedan', 'bakkie', 'hatch', 'suv', 'taxi', 'hothatch', 'bakkie1', 'sedan', 'lux', 'hatch', 'coupe', 'cruiser', 'bakkie', 'kombi', 'sport', 'box', 'sedan', 'police', 'suv', 'hatch', 'dropside', 'sedan'];
+    const MIX: CarKind[] = ['sedan', 'bakkie', 'hatch', 'suv', 'taxi', 'hothatch', 'bakkie1', 'sedan', 'lux', 'hatch', 'coupe', 'cruiser', 'bakkie', 'kombi', 'sport', 'box', 'sedan', 'police', 'suv', 'hatch', 'dropside', 'sedan', 'ambulance', 'garbage', 'hatch', 'fire'];
     for (let i = 0; i < this.N; i++) {
-      const kind = MIX[i % MIX.length], col = kind === 'taxi' ? [0.95, 0.76, 0.08] : kind === 'police' ? [0.96, 0.96, 0.95] : PAINTS[(i * 7 + 3) % PAINTS.length];
+      const kind = MIX[i % MIX.length], col = kind === 'taxi' ? [0.95, 0.76, 0.08] : kind === 'police' || kind === 'ambulance' ? [0.96, 0.96, 0.95] : kind === 'fire' ? [0.8, 0.08, 0.06] : kind === 'garbage' ? [0.1, 0.45, 0.2] : PAINTS[(i * 7 + 3) % PAINTS.length];
       const g = makeCar(kind, col); g.visible = false;
-      g.userData['pc'] = new THREE.Color(col[0], col[1], col[2]); g.userData['ps'] = [1, 1, 1];
+      g.userData['kind'] = kind; g.userData['pc'] = new THREE.Color(col[0], col[1], col[2]); g.userData['ps'] = [1, 1, 1];
       this.scene.add(g);
       this.agents.push({ dzs: [], cruise: 12, obj: g, pts: [], seg: 0, s: 0, speed: 0, w: 6, cum: [], len: 0 });
     }
@@ -112,20 +112,21 @@ export class RoadTraffic {
     }
   }
 
-  /** Moving circles for the collision solver (3 per car along its heading). */
-  colliders(): DynamicCollider[] {
-    const out: DynamicCollider[] = [];
-    this.agents.forEach((a, id) => {
-      const hd = a.obj.userData['hd'] as [number, number] | undefined; if (!a.obj.visible || !hd) return;
-      for (const off of [-1.3, 0, 1.3]) out.push({ x: a.obj.position.x + hd[0] * off, z: a.obj.position.z + hd[1] * off, r: 1.0, vx: hd[0] * a.speed, vz: hd[1] * a.speed, mass: 1500, id });
-    });
-    return out;
-  }
   /** Headlight emitters for the nearest visible cars: position a few metres ahead of the bonnet. */
   nearestCars(px: number, pz: number, k: number): { x: number; y: number; z: number }[] {
     const o: { d: number; x: number; y: number; z: number }[] = [];
     for (const a of this.agents) { const hd = a.obj.userData['hd'] as [number, number] | undefined; if (!a.obj.visible || !hd) continue; const d = Math.hypot(a.obj.position.x - px, a.obj.position.z - pz); if (d < 90) o.push({ d, x: a.obj.position.x + hd[0] * 4.5, y: a.obj.position.y + 0.8, z: a.obj.position.z + hd[1] * 4.5 }); }
     return o.sort((p, q) => p.d - q.d).slice(0, k);
+  }
+  /** Emergency vehicles with sirens on (set each frame): nearby traffic slows to a crawl. */
+  sirens: { x: number; z: number }[] = [];
+  /** Carjack: the nearest traffic car within `maxD` leaves the simulation (respawns out of sight); returns where it stood. */
+  take(px: number, pz: number, maxD: number): { x: number; y: number; z: number; yaw: number; kind: string } | null {
+    let best = -1, bd = maxD;
+    this.agents.forEach((a, i) => { if (!a.obj.visible) return; const b = this.body(a, i), d = Math.hypot(b.x - px, b.z - pz) - b.hw; if (d < bd) { bd = d; best = i; } });
+    if (best < 0) return null;
+    const a = this.agents[best], b = this.body(a, best), out = { x: b.x, y: a.obj.position.y, z: b.z, yaw: b.yaw, kind: (a.obj.userData['kind'] as string) ?? '' };
+    a.obj.visible = false; this.respawn(a, px, pz); return out;
   }
   /** A collision shoved this car: lose speed in proportion to the hit. */
   hit(id: number, impact: number): void { const a = this.agents[id]; if (a && !a.crash) a.speed = Math.max(0, a.speed - impact * 0.6); }
@@ -179,6 +180,32 @@ export class RoadTraffic {
     if ((still && c.t > 6 && far > 45) || far > 700 || c.t > 90) this.respawn(a, px, pz);
   }
 
+  pair: Agent[] = []; pairInfo() { const [A, B] = this.pair; return A && B ? { Aspd: +A.speed.toFixed(1), Bspd: +B.speed.toFixed(1), gap: +(A.s - B.s).toFixed(1), slowT: +(B.slowT ?? 0).toFixed(1), w: +B.w.toFixed(1), lat: B.lat, latT: B.latT, Bseg: B.seg, Aseg: A.seg, cr: +B.cruise.toFixed(1), tn: B.turn ? +B.turn[Math.min(B.seg + 1, B.turn.length - 1)].toFixed(2) : null, Bpts: B.pts === A.pts } : null; }
+  overtakes = 0;
+  /** Test hook: make the n nearest routed cars crawl so followers are forced to overtake. */
+  debugSlow(px: number, pz: number, _n: number): number {
+    const l = this.agents.filter((a) => a.routed && a.pts.length && a.obj.visible && !a.crash).sort((a, b) => Math.hypot(a.obj.position.x - px, a.obj.position.z - pz) - Math.hypot(b.obj.position.x - px, b.obj.position.z - pz));
+    const A = l[0], B = l[1]; if (!A || !B) return 0;
+    A.cruise = 3; A.pin = 3; A.speed = 3; A.w = Math.max(A.w, 8);                       // crawling leader on a wide road
+    B.pts = A.pts; B.cum = A.cum; B.len = A.len; B.dzs = A.dzs; B.turn = A.turn; B.seg = A.seg; B.s = Math.max(0, A.s - 14); B.speed = 12; B.cruise = 16; B.pin = undefined; B.w = A.w; B.lat = 0; B.latT = 0; B.slowT = 0;
+    this.pair = [A, B]; return A.w;
+  }
+  debugLat(): number[] { return this.agents.filter((a) => a.latT).map((a) => +(a.lat ?? 0).toFixed(2)); }
+  /** True when no oncoming or crossing car occupies the passing lane ahead of `a` (scale shortens the look-ahead when already out). */
+  private laneClear(a: Agent, hd: [number, number], scale = 1): boolean {
+    const look = (45 + a.speed * 4) * scale;
+    for (const o of this.agents) {
+      if (o === a || !o.obj.visible || !o.pts.length) continue;
+      const ox = o.obj.position.x - a.obj.position.x, oz = o.obj.position.z - a.obj.position.z, ah = ox * hd[0] + oz * hd[1];
+      if (ah < -8 || ah > look + o.speed * 3) continue;
+      const oh = o.obj.userData['hd'] as [number, number] | undefined; if (!oh) continue;
+      const lat = -ox * hd[1] + oz * hd[0];
+      if (oh[0] * hd[0] + oh[1] * hd[1] < 0.3 && Math.abs(lat) < 5.5 + (ah < 0 ? 0 : 0)) return false;   // oncoming (or crossing) in the way
+      if (o !== a.ovLead && Math.abs(lat - 3) < 2.2 && ah > -6 && ah < 25) return false;               // someone already out there
+    }
+    return true;
+  }
+
   update(dt: number, px: number, pz: number): void {
     this.timer += dt; this.proxN = 0;
     const up = this.upV;
@@ -196,20 +223,33 @@ export class RoadTraffic {
       const hd = a.obj.userData['hd'] as [number, number] | undefined;
       let blocked = false;
       if (hd) { const ahead = -(hx * hd[0] + hz * hd[1]), side = Math.abs(-hx * hd[1] + hz * hd[0]); blocked = ahead > 0 && ahead < 14 + a.speed * 0.8 && side < 2.4; }
-      let want = a.cruise;
+      let want = a.pin ?? a.cruise, leader: Agent | null = null;
       if (hd) { // follow the vehicle ahead: keep a 2 s gap, match its speed, queue nose-to-tail at a stop
         for (const o of this.agents) {
           if (o === a || !o.obj.visible || !o.pts.length) continue; const ox = o.obj.position.x - a.obj.position.x, oz = o.obj.position.z - a.obj.position.z;
           const ah = ox * hd[0] + oz * hd[1]; if (ah <= 0 || ah > 12 + a.speed * 2.2) continue; if (Math.abs(-ox * hd[1] + oz * hd[0]) > 1.9) continue;
           const oh = o.obj.userData['hd'] as [number, number] | undefined; if (oh && oh[0] * hd[0] + oh[1] * hd[1] < 0.3) continue;   // oncoming or crossing traffic is not a leader
-          want = Math.min(want, Math.max(0, o.speed + (ah - 7 - a.speed * 0.9) * 0.7));
+          want = Math.min(want, Math.max(0, o.speed + (ah - 7 - a.speed * 0.9) * 0.7)); leader = o;
         }
+      }
+      // overtaking: stuck behind a slow car on a road wide enough for it, nothing oncoming -> pull out, pass, tuck back in
+      if (a.routed && hd) {
+        if (!a.latT) {
+          a.slowT = leader && leader.speed < a.cruise * 0.8 && a.speed > 0.8 && a.w >= 5.5 && !(a.turn && a.turn[Math.min(a.seg + 1, a.turn.length - 1)] > 0.4) ? (a.slowT ?? 0) + dt : Math.max(0, (a.slowT ?? 0) - dt);
+          if (leader && (a.slowT ?? 0) > 3 && this.laneClear(a, hd)) { a.latT = 3.1; a.ovLead = leader; a.slowT = 0; this.overtakes++; }
+        } else {
+          const ol = a.ovLead; let done = !ol || !ol.pts.length;
+          if (ol) { const ox = ol.obj.position.x - a.obj.position.x, oz = ol.obj.position.z - a.obj.position.z; if (ox * hd[0] + oz * hd[1] < -9) done = true; }
+          if (done || !this.laneClear(a, hd, 0.6)) { a.latT = 0; a.ovLead = undefined; } else want = Math.max(want, Math.min(a.cruise * 1.2, (ol?.speed ?? 0) + 6));
+        }
+        const dl = (a.latT ?? 0) - (a.lat ?? 0); a.lat = (a.lat ?? 0) + Math.sign(dl) * Math.min(Math.abs(dl), 1.6 * dt);
       }
       if (a.routed && a.turn) { // slow for the bend or junction turn coming up (comfortable ~2.5 m/s2 lateral)
         const nx = Math.min(a.seg + 1, a.turn.length - 1), dn = a.cum[nx] - a.s, ang = a.turn[nx];
         if (ang > 0.25 && dn < 8 + a.speed * 1.6) want = Math.min(want, Math.max(3.2, 13.5 - ang * 7.5));
       }
       if (hd && this.signals) { const sd = this.signals.stopDistance(a.obj.position.x, a.obj.position.z, hd[0], hd[1], a.speed); if (sd !== null) want = Math.min(want, Math.sqrt(2 * 3.5 * Math.max(0, sd - 2.5))); }
+      for (const sr of this.sirens) if (Math.hypot(sr.x - a.obj.position.x, sr.z - a.obj.position.z) < 55) { want = Math.min(want, 2.5); break; }   // pull over / crawl for emergency vehicles
       a.speed = blocked ? Math.max(0, a.speed - 14 * dt) : a.speed > want ? Math.max(want, a.speed - 7 * dt) : Math.min(want, a.speed + 4 * dt);
       a.s += a.speed * dt;
       if (a.s >= a.len - 1 || Math.hypot(a.obj.position.x - px, a.obj.position.z - pz) > 800) { this.respawn(a, px, pz); continue; }
@@ -217,14 +257,12 @@ export class RoadTraffic {
       const x0 = a.pts[i * 2], z0 = a.pts[i * 2 + 1], x1 = a.pts[i * 2 + 2], z1 = a.pts[i * 2 + 3];
       const L = Math.hypot(x1 - x0, z1 - z0) || 1, t = (a.s - a.cum[i]) / L, dx = (x1 - x0) / L, dz = (z1 - z0) / L;
       if (a.routed) { a.wT = (a.wT ?? 0) - dt; if (a.wT <= 0) { a.wT = 0.7 + Math.random() * 0.4; const wy = this.world.roadAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t); if (wy) { a.w += (wy.w - a.w) * 0.6; a.lift = this.world.roadLift(wy.c); const lim = wy.ms ? (wy.ms * 0.95) / 3.6 : wy.c <= 2 ? 18 : wy.c <= 4 ? 13 : 9; a.cruise += (Math.min(lim, (wy.c <= 2 ? 15 : 9) + (ai % 7)) - a.cruise) * 0.5; } } }
-      const off = Math.min(a.w / 4, 2.2); // keep left
+      const off = Math.min(a.w / 4, 2.2) - (a.lat ?? 0); // keep left; overtaking pulls out to the right
       const x = x0 + (x1 - x0) * t + dz * off, z = z0 + (z1 - z0) * t - dx * off;
-      const dzI = a.dzs.length > i + 1 ? a.dzs[i] + (a.dzs[i + 1] - a.dzs[i]) * t : 0, elev = dzI > 0.25;
-      const yH = a.obj.position.y + 1.2;
-      const tg = (px: number, pz: number) => a.routed ? this.world.groundHeightAt(px, pz, yH) - (a.lift ?? 0.1) : this.world.calculateRawTerrainHeight(elev ? x : px, elev ? z : pz);
-      const h = tg(x, z) + (a.lift ?? 0.1) + dzI;
-      const sl = a.routed ? 0 : (a.dzs[i + 1] - a.dzs[i]) / L * 1.6;
-      const hf = tg(x + dx * 1.6, z + dz * 1.6) + (a.lift ?? 0.1) + dzI + sl, hb = tg(x - dx * 1.6, z - dz * 1.6) + (a.lift ?? 0.1) + dzI - sl;
+      // designed road profile (world.roadSurface reads way.y); the height hint keeps cars on their own layer at overpasses
+      const yH = Math.hypot(a.obj.position.x - x, a.obj.position.z - z) > 6 ? undefined : a.obj.position.y + 1.2;
+      const tg = (px: number, pz: number) => this.world.groundHeightAt(px, pz, yH);
+      const h = tg(x, z), hf = tg(x + dx * 1.6, z + dz * 1.6), hb = tg(x - dx * 1.6, z - dz * 1.6);
       a.obj.position.set(x, h, z); a.obj.userData['hd'] = [dx, dz];
       a.obj.quaternion.setFromAxisAngle(up, Math.atan2(dx, dz)).multiply(this.qT.setFromAxisAngle(this.xV, -Math.atan2(hf - hb, 3.2)));
       const dp = Math.hypot(x - px, z - pz), near = dp < 75, car = a.obj.userData['car'] as THREE.Object3D | undefined, proxy = a.obj.userData['proxy'] as THREE.Object3D | undefined;

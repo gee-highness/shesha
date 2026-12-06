@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STYLE_FUNCS, noiseTex } from './stylized';
+import { Sky as PSky } from 'three/examples/jsm/objects/Sky.js';
 
 /** One stylized palette per sun elevation; drives the sky dome, sun, ambient, rim light and fog together. */
 export interface SkyPalette { zenith: THREE.Color; horizon: THREE.Color; sun: THREE.Color; sunI: number; day: number }
@@ -23,60 +23,47 @@ export function skyPalette(sunY: number, gloom: number, neo: boolean, out: SkyPa
   return out;
 }
 
-/** Stylized sky dome: banded gradient, glowing sun and moon, toon clouds lit by the sun, twinkling stars. */
+/**
+ * Physically based sky dome: Preetham Rayleigh/Mie scattering with sun disc and lit, aerial-perspective clouds (three's Sky shader),
+ * plus a night layer (stars, moon), overcast greying and lightning. The same dome (small copy) is baked to the environment map, so
+ * the sky is the scene's only ambient light.
+ */
 export class Sky {
-  readonly uniforms = {
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
-    uNoise: { value: noiseTex() }, uDay: { value: 1 }, uTime: { value: 0 }, uCover: { value: 0.55 }, uGloom: { value: 0 }, uFlash: { value: 0 }, uWind: { value: new THREE.Vector2(0.01, 0.004) },
-  };
+  readonly uniforms: Record<string, THREE.IUniform>;
   readonly mesh: THREE.Mesh; readonly envMesh: THREE.Mesh;
   constructor(scene: THREE.Scene) {
-    const mat = new THREE.ShaderMaterial({
-      uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
-      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
-      fragmentShader: /* glsl */ `
-        varying vec3 vDir; uniform vec3 uSunDir, uZenith, uHorizon, uSunCol; uniform float uDay, uTime, uCover, uGloom, uFlash; uniform vec2 uWind;
-        ${STYLE_FUNCS}
-        vec3 band(vec3 a, vec3 b, float t){ float k = t * 7.0; float f = floor(k), r = smoothstep(0.0, 1.0, fract(k) * 1.6 - 0.3); return mix(a, b, (f + r) / 7.0); } // soft posterised gradient
-        void main(){
-          vec3 d = normalize(vDir); float up = clamp(d.y, -0.2, 1.0);
-          float t = pow(clamp(up, 0.0, 1.0), 0.55);
-          vec3 col = band(uHorizon, uZenith, t);
-          if (d.y < 0.0) col = mix(uHorizon, uHorizon * 0.55, clamp(-d.y * 4.0, 0.0, 1.0));
-          // sun glow + disc (toon: hard disc, soft halo)
-          float sd = max(dot(d, normalize(uSunDir)), 0.0);
-          col += uSunCol * (pow(sd, 6.0) * 0.28 + pow(sd, 40.0) * 0.45) * mix(0.35, 1.0, uDay) * (1.0 - uGloom * 0.8);
-          float disc = smoothstep(0.9993, 0.9996, sd); col = mix(col, vec3(1.0, 0.97, 0.88) * 1.8, disc * (1.0 - uGloom));
-          // moon (opposite the sun) + stars
-          float night = 1.0 - uDay; vec3 md = -normalize(uSunDir); float mm = dot(d, md);
-          col += vec3(0.75, 0.82, 1.0) * smoothstep(0.9993, 0.9997, mm) * night * 1.6 + vec3(0.4, 0.5, 0.9) * pow(max(mm, 0.0), 30.0) * night * 0.18;
-          vec2 sp = vec2(atan(d.z, d.x) * 62.0, d.y * 62.0); float st = step(0.9965, sh1(floor(sp))) * (0.55 + 0.45 * sin(uTime * 2.0 + sh1(floor(sp) + 3.0) * 40.0));
-          col += vec3(0.85, 0.9, 1.0) * st * night * smoothstep(0.02, 0.25, d.y) * (1.0 - uGloom);
-          // toon clouds on a projected plane (domain-warped fbm, three light bands)
-          if (d.y > 0.02) {
-            vec2 cp = d.xz / (d.y + 0.18) * 1.7 + uWind * uTime;
-            float w = sfbm(cp * 0.7 + 4.0), n = sfbm(cp + w * 1.4);
-            float c = smoothstep(1.0 - uCover, 1.0 - uCover + 0.1, n);
-            float core = smoothstep(1.0 - uCover + 0.12, 1.0 - uCover + 0.3, n);
-            float lit = clamp(dot(normalize(vec3(sfbm(cp * 1.3) - 0.5, 0.6, sfbm(cp * 1.3 + 9.0) - 0.5)), normalize(uSunDir)), 0.0, 1.0);
-            vec3 cl = mix(uZenith * 0.85 + 0.12, uSunCol * 1.15, floor(lit * 3.0) / 3.0 * (0.35 + 0.65 * uDay));
-            cl = mix(cl, uHorizon * 1.15 + 0.05, 0.25 + 0.55 * (1.0 - t)); cl = mix(cl, cl * 0.62, core * 0.6);
-            cl = mix(cl, vec3(0.28, 0.3, 0.36) * (0.4 + 0.6 * uDay), uGloom);
-            col = mix(col, cl, c * smoothstep(0.02, 0.2, d.y) * (0.55 + 0.45 * uDay));
-          }
-          col += vec3(0.8, 0.85, 1.0) * uFlash;
-          gl_FragColor = vec4(col, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    const geo = new THREE.SphereGeometry(1, 40, 20);
+    const sh = PSky.SkyShader as unknown as { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string };
+    this.uniforms = { ...THREE.UniformsUtils.clone(sh.uniforms), uNight: { value: 0 }, uGloom: { value: 0 }, uFlash: { value: 0 }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uT: { value: 0 } };
+    const night = /* glsl */ `
+      // night layer: faint airglow, stars (twinkling, fade near the horizon), moon disc + halo
+      { vec3 d = direction; float hz = smoothstep(0.0, 0.25, d.y);
+        texColor += vec3(0.0016, 0.0024, 0.0058) * uNight * (0.6 + 0.4 * hz);
+        float twi = smoothstep(-0.2, 0.0, vSunDirection.y) * (1.0 - smoothstep(0.0, 0.12, vSunDirection.y));   // civil twilight glow the single-scatter model misses
+        texColor += mix(vec3(0.05, 0.06, 0.11), vec3(0.16, 0.08, 0.05), pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(vSunDirection.x, 0.0, vSunDirection.z))), 0.0), 2.0)) * twi * (1.0 - 0.6 * hz) * (1.0 - uGloom);
+        vec2 sp = vec2(atan(d.z, d.x) * 90.0, d.y * 90.0); vec2 cell = floor(sp);
+        float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453), tw = 0.6 + 0.4 * sin(uT * 2.3 + h * 40.0);
+        float star = step(0.9965, h) * smoothstep(0.42, 0.0, length(fract(sp) - 0.5)) * tw;
+        texColor += vec3(0.9, 0.93, 1.0) * star * 0.35 * uNight * hz * (1.0 - uGloom);
+        float mm = dot(d, normalize(uMoonDir));
+        texColor += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99955, 0.9998, mm) * 1.2 + pow(max(mm, 0.0), 60.0) * 0.03) * uNight * (1.0 - smoothstep(0.3, 0.6, uGloom)); }
+      // overcast: the whole dome turns a flat grey of lower brightness
+      { float l = dot(texColor, vec3(0.2126, 0.7152, 0.0722)); texColor = mix(texColor, vec3(0.92, 0.95, 1.0) * l * 0.45, uGloom); }
+      // below the horizon the environment sees the ground, not more sky: dim, warm bounce (keeps undersides and shade believable)
+      texColor = mix(texColor, texColor * vec3(0.2, 0.17, 0.14), smoothstep(0.0, -0.06, direction.y));
+      texColor += vec3(0.8, 0.85, 1.0) * uFlash;
+      gl_FragColor = vec4( texColor, 1.0 );`;
+    const frag = sh.fragmentShader.replace('uniform float time;', 'uniform float time; uniform float uNight, uGloom, uFlash, uT; uniform vec3 uMoonDir;').replace('gl_FragColor = vec4( texColor, 1.0 );', night);
+    const mat = new THREE.ShaderMaterial({ name: 'PhysSky', uniforms: this.uniforms, vertexShader: sh.vertexShader, fragmentShader: frag, side: THREE.BackSide, depthWrite: false, fog: false });
+    const u = this.uniforms; u['turbidity'].value = 4; u['rayleigh'].value = 1.2; u['mieCoefficient'].value = 0.005; u['mieDirectionalG'].value = 0.8; u['cloudScale'].value = 0.00022; u['cloudSpeed'].value = 0.00003;
+    const geo = new THREE.SphereGeometry(1, 48, 24);
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 100; this.mesh.scale.setScalar(3800); scene.add(this.mesh);
     this.envMesh = new THREE.Mesh(geo, mat); this.envMesh.frustumCulled = false; this.envMesh.scale.setScalar(50);
   }
-  update(camPos: THREE.Vector3, sunDir: THREE.Vector3, pal: SkyPalette, t: number, cover: number, gloom: number, flash: number): void {
+  /** `cover` 0..1 cloud coverage, `gloom` 0..1 overcast, `turbidity` haze (2 clear .. 10 smoky). */
+  update(camPos: THREE.Vector3, sunDir: THREE.Vector3, moonDir: THREE.Vector3, night: number, t: number, cover: number, gloom: number, flash: number, turbidity = 4): void {
     this.mesh.position.copy(camPos);
-    const u = this.uniforms; u.uSunDir.value.copy(sunDir); u.uZenith.value.copy(pal.zenith); u.uHorizon.value.copy(pal.horizon); u.uSunCol.value.copy(pal.sun);
-    u.uDay.value = pal.day; u.uTime.value = t; u.uCover.value = cover; u.uGloom.value = gloom; u.uFlash.value = flash;
+    const u = this.uniforms; u['sunPosition'].value.copy(sunDir); u['uMoonDir'].value.copy(moonDir); u['uNight'].value = night; u['time'].value = t; u['uT'].value = t;
+    u['cloudCoverage'].value = cover; u['cloudDensity'].value = 0.35 + gloom * 0.6; u['cloudElevation'].value = 0.5; u['turbidity'].value = turbidity;
+    u['uGloom'].value = gloom * 0.85; u['uFlash'].value = flash;
   }
 }

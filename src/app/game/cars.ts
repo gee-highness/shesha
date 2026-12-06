@@ -2,7 +2,7 @@ import type { VehicleArchetypeConfig, VehicleArchetypeId } from '../models/vehic
 import { ARCHETYPES } from '../services/tuning.service';
 import { CarKind, carSize, wheelSpots } from './graphics/car-gen';
 
-export type CarClass = 'Local' | 'Sports' | 'Race' | 'Everyday' | 'SUV' | 'Van & Truck' | 'Service' | 'Farm' | 'Kart';
+export type CarClass = 'Local' | 'Sports' | 'Race' | 'Everyday' | 'SUV' | 'Van & Truck' | 'Service' | 'Farm' | 'Kart' | 'Bike';
 
 export interface CarDef {
   id: string; name: string; cls: CarClass; archetype: VehicleArchetypeId;
@@ -31,7 +31,7 @@ export function carConfig(def: CarDef): VehicleArchetypeConfig {
   const cfg: VehicleArchetypeConfig = { ...a, name: def.name, tagline: def.blurb, suspensionStiffness: a.suspensionStiffness * m, suspensionDamping: a.suspensionDamping * m, ...s };
   {
     const w = wheelSpots(def.gen), z = carSize(def.gen);
-    cfg.wheelBaseM = w[0][2] - w[2][2]; cfg.trackWidthM = w[0][0] * 2;
+    cfg.wheelBaseM = w[0][2] - w[2][2]; cfg.trackWidthM = w[0][0] * 2; cfg.bodyLengthM = z.L; cfg.bodyWidthM = z.W; cfg.bodyHeightM = z.H;
     cfg.dragCoefficient = s.dragCoefficient ?? Math.max(0.3, (0.36 * z.W * z.H) / 2.2);   // physics uses a fixed 2.2 m2 frontal area
   }
   return cfg;
@@ -72,6 +72,10 @@ export const CAR_CATALOG: CarDef[] = [
   g('garbage-truck', 'Refuse Truck', 'garbage', 'HEAVY_CRUISER', 'Municipal compactor. Paintable cab.', 8000, 210, 'RWD', 0.88, LORRY, { cls: 'Service' }),
   g('tractor', 'Tractor', 'tractor', 'HEAVY_CRUISER', 'Malkerns farm country: lugged tyres, exhaust stack, glass cab. Paintable.', 3200, 75, 'RWD', 0.9, rev(2100, 2600, 7, 0.8, { engineIdleRpm: 700 }), { cls: 'Farm' }),
   g('tractor-shovel', 'Loader Tractor', 'loader', 'HEAVY_CRUISER', 'Front shovel loader with toothed bucket. Paintable.', 4200, 80, 'AWD', 0.9, rev(2100, 2600, 7, 0.85, { engineIdleRpm: 700 }), { cls: 'Farm' }),
+  g('moto-ndlovu', 'Ndlovu 250', 'moto', 'AWD_GRIP', 'Nimble 250cc commuter: threads traffic, hates potholes. Paintable.', 160, 18, 'RWD', 1.1, rev(8500, 10000, 6.2, 0.55, { engineIdleRpm: 1300, suspensionRestLengthM: 0.28 }), { cls: 'Bike' }),
+  g('moto-mamba', 'Mamba 600', 'moto', 'AWD_GRIP', 'Supersport 600: quick, twitchy, very fast. Paintable.', 195, 70, 'RWD', 1.25, rev(11500, 13500, 5.4, 0.5, { engineIdleRpm: 1500, suspensionRestLengthM: 0.28 }), { cls: 'Bike', paint: 0xd22020 }),
+  g('quad-boma', 'Boma 300 Quad', 'quad', 'AWD_GRIP', 'Farm quad: grippy, slow, happy in the dirt. Paintable.', 95, 14, 'AWD', 1.15, rev(6500, 7500, 7.5, 0.6, { engineIdleRpm: 1400, suspensionRestLengthM: 0.3 }), { cls: 'Bike', paint: 0x3a7a3a }),
+  g('bike-pedal', 'Pedal Bike', 'moto', 'AWD_GRIP', 'Leg-powered: slow, silent and legal everywhere. Paintable.', 28, 2, 'RWD', 1.0, rev(4200, 5000, 14, 0.9, { engineIdleRpm: 900, suspensionRestLengthM: 0.28 }), { cls: 'Bike', paint: 0x2a5ad0 }),
   g('kart-oobi', 'Kart Bi', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart', paint: 0xe0262b }),
   g('kart-oodi', 'Kart Di', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart' }),
   g('kart-ooli', 'Kart Li', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart' }),

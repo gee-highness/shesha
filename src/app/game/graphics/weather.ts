@@ -34,6 +34,7 @@ export class Weather {
 
   public set(kind: 'SUNNY' | 'OVERCAST' | 'MIST' | 'TROPICAL_RAIN'): void { this.target = kind === 'TROPICAL_RAIN' ? 1 : 0; }
   public get raining(): boolean { return this.target > 0; }
+  public get rainAmount(): number { return this.intensity; }
 
   public update(dt: number, cam: THREE.Vector3, windKmh: number): void {
     this.intensity += (this.target - this.intensity) * Math.min(1, dt * 0.6);

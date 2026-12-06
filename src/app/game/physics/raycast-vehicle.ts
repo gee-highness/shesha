@@ -26,6 +26,22 @@ export class RaycastVehicle {
   public engineLoad = 0;
   public isAutomatic = true;
 
+  /** Environment inputs (set by the app each frame): road wetness 0..1, ambient temperature, water surface height query, crosswind (m/s, world). */
+  public wetness = 0;
+  public ambientC = 25;
+  public waterAt: ((x: number, z: number) => number | null) | null = null;
+  public wind = new THREE.Vector3();
+  /** Depth of water over the car body (m), seconds spent submerged, and a drowned (stalled) engine. */
+  public waterDepth = 0; public drownT = 0; public engineDead = false;
+  /** Mass of a towed trailer (kg): slows acceleration and braking. */
+  public towMassKg = 0;
+  /** Bent steering / damaged suspension: constant steering bias (-1..1 of full lock fraction, applied at speed). */
+  public pull = 0;
+  /** Burst a tyre (0..3 = FL FR RL RR). */
+  public puncture(i: number): void { this.wheels[i].punctured = true; }
+  /** Fit four new tyres, clear a drowned engine. */
+  public service(): void { for (const w of this.wheels) { w.wearPct = 0; w.punctured = false; w.temperatureC = this.ambientC; } this.engineDead = false; this.drownT = 0; }
+
   // Active aero
   public activeAeroAngleDeg = 10;
 
@@ -105,6 +121,9 @@ export class RaycastVehicle {
       surfaceClass: 11,
       surfaceName: 'Asphalt Highway',
       surfaceGrip: 1.0,
+      wearPct: 0,
+      punctured: false,
+      gripFactor: 1,
     };
   }
 
@@ -223,6 +242,18 @@ export class RaycastVehicle {
       }
     }
 
+    // 2b. Water: the body displaces water (buoyancy), drag slows it, wet wheels lose their grip, an engine under water stalls
+    if (this.waterAt) {
+      const wy = this.waterAt(this.position.x, this.position.z), depth = wy === null ? 0 : wy - (this.position.y - 0.25);
+      this.waterDepth = Math.max(0, depth);
+      if (depth > 0) {
+        const k = Math.min(1.3, depth / 1.3), m = this.config.massKg;
+        netForce.y += m * 9.81 * k * 0.8 - this.velocity.y * m * 2.2 * Math.min(1, depth);
+        const vh = this._wp.set(this.velocity.x, 0, this.velocity.z); netForce.addScaledVector(vh, -m * 1.6 * Math.min(1, depth / 0.6));
+        this.angularVelocity.multiplyScalar(Math.pow(0.5, dt * Math.min(1, depth)));
+        if (depth > 0.9) { this.drownT += dt; if (this.drownT > 4) this.engineDead = true; } else this.drownT = Math.max(0, this.drownT - dt);
+      } else this.drownT = Math.max(0, this.drownT - dt * 2);
+    }
     // 3. Aerodynamics (Downforce & Drag)
     const dynPressure = 0.5 * 1.225 * Math.pow(Math.max(0, speedMs), 2);
     const aeroDownforceN = (this.tuning.aeroDownforceFrontKg + this.tuning.aeroDownforceRearKg) * 9.81 * (dynPressure / 500);
@@ -237,6 +268,7 @@ export class RaycastVehicle {
       this.activeAeroAngleDeg = Math.max(10, this.activeAeroAngleDeg - dt * 40); // Cruising mode
     }
 
+    if (this.wind.lengthSq() > 1e-4) { const rel = this._ab.copy(this.wind).sub(this.velocity); rel.y = 0; const rs = rel.length(); if (rs > 0.1) netForce.addScaledVector(rel, 0.5 * 1.225 * rs * this.config.dragCoefficient * 2.2 * 1.6); }   // wind pushes the car (crosswind, headwind)
     { const vMag = this.velocity.length(); if (vMag > 0.1) { const side = Math.abs(this.velocity.dot(this._right)) / vMag;   // sideways the car shows ~2x the frontal area
       const drag = 0.5 * 1.225 * vMag * vMag * this.config.dragCoefficient * 2.2 * (1 + side * 1.4); netForce.addScaledVector(this.velocity, -drag / vMag); } }
 
@@ -244,7 +276,7 @@ export class RaycastVehicle {
     this.updatePowertrain(dt, speedMs);
 
     // 5. Integrate Linear & Angular accelerations
-    const linearAccel = netForce.divideScalar(this.config.massKg);
+    const linearAccel = netForce.divideScalar(this.config.massKg + this.towMassKg * 0.85);   // a towed trailer adds inertia
     this.velocity.addScaledVector(linearAccel, dt);
 
     // Rigid-body rotation with a box inertia tensor (pitch, yaw, roll differ), solved in the body frame
@@ -315,7 +347,7 @@ export class RaycastVehicle {
     new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(),
   ];
   private enforceGround(groundQuery: (x: number, z: number, y?: number) => { height: number; normal: THREE.Vector3; surfaceClass: number }, terrainHeight?: (x: number, z: number) => number): void {
-    const hl = this.config.wheelBaseM / 2 + 0.85, hw = this.config.trackWidthM / 2 + 0.05, low = -0.26, hb = this.config.wheelBaseM / 2;
+    const hl = this.config.bodyLengthM ? this.config.bodyLengthM / 2 - 0.08 : this.config.wheelBaseM / 2 + 0.85, hw = this.config.trackWidthM / 2 + 0.05, low = -0.26, hb = this.config.wheelBaseM / 2;
     let lift = 0;
     for (let i = 0; i < 8; i++) {
       const bumper = i >= 4, sx = i % 2 ? hw : -hw, sz = (i >> 1) % 2 ? (bumper ? -hl : -hb) : (bumper ? hl : hb);
@@ -354,7 +386,7 @@ export class RaycastVehicle {
       // Speed-sensitive steering angle (less angle at top speed)
       const speedKmh = Math.abs(speedMs * 3.6);
       const lockDeg = Math.max(4.2, 34 / (1 + Math.pow(speedKmh / 58, 1.5)));       // 34 deg parked, ~18 at 50 km/h, ~10 at 100, ~5 at 200
-      let steerCmd = this.steerInput;
+      let steerCmd = this.steerInput + this.pull * Math.min(1, speedKmh / 60);
       if (this.stabilityAssist > 0 && speedKmh > 18 && !this.reverse) {              // body-slip counter-steer: catches slides like a good driver / the sim assists
         const vLatB = this.velocity.dot(this._right), beta = Math.atan2(vLatB, Math.max(2, Math.abs(speedMs)));
         const help = THREE.MathUtils.clamp(beta * 1.9 * this.stabilityAssist, -0.45, 0.45);
@@ -388,7 +420,14 @@ export class RaycastVehicle {
     // Camber thrust bonus
     const camber = (wheelIndex % 2 === 0 ? this.tuning.camberFrontDeg : -this.tuning.camberFrontDeg) * (Math.PI / 180);
     const fz0 = (this.config.massKg * 9.81) / 4, loadSens = THREE.MathUtils.clamp(1 - 0.14 * (normalForceN / fz0 - 1), 0.78, 1.08);   // tyres lose mu as load rises: natural understeer / weight-transfer feel
-    const effectivePeakGrip = this.config.tireGripPeak * surfaceGrip * (1.0 + Math.abs(camber) * 0.1) * loadSens;
+    // Tyre condition: temperature window (cold tyres slip, overheated ones fade), wear, wet roads + aquaplaning, flat tyres
+    const T = w.temperatureC, tempF = T < 92 ? 1 - 0.0022 * (92 - T) : 1 - 0.0035 * Math.min(60, T - 92);
+    const hard = ground.surfaceClass === 11 || ground.surfaceClass === 8 || ground.surfaceClass === 9, spdK = Math.abs(speedMs) * 3.6;
+    const wetF = 1 - this.wetness * (hard ? 0.3 : 0.14);
+    const aqua = hard && this.wetness > 0.55 ? 1 - Math.min(0.55, Math.max(0, spdK - 80) / 130) * (this.wetness - 0.4) * (1 + w.wearPct / 60) : 1;
+    const gripFactor = THREE.MathUtils.clamp(tempF, 0.7, 1) * (1 - 0.3 * (w.wearPct / 100)) * wetF * Math.max(0.35, aqua) * (w.punctured ? 0.45 : 1) * (this.waterDepth > 0.3 ? 0.15 : 1);
+    w.gripFactor = gripFactor;
+    const effectivePeakGrip = this.config.tireGripPeak * surfaceGrip * (1.0 + Math.abs(camber) * 0.1) * loadSens * gripFactor;
 
     // Pacejka Magic Formula curve parameters
     const B = 10.0;
@@ -415,7 +454,7 @@ export class RaycastVehicle {
     if (this.brake > 0) { w.rotorTemperatureC = Math.min(850, w.rotorTemperatureC + this.brake * (normalForceN / 2000) * dt * 90); }
 
     // Rolling resistance (worse on soft ground) + engine braking when off throttle
-    const crr = this.getRollingResistance(ground.surfaceClass);
+    const crr = this.getRollingResistance(ground.surfaceClass) * (w.punctured ? 3 : 1);
     longForceN -= Math.sign(vLong) * Math.min(Math.abs(vLong) * this.config.massKg * 0.1, normalForceN * crr);
     if (this.throttle === 0 && w.isDriven && this.brake === 0) longForceN -= Math.sign(vLong) * Math.min(Math.abs(vLong) * 40 + (this.currentRpm / this.config.engineMaxRpm) * 55 * this.tuning.gearRatios[this.currentGear - 1], normalForceN * 0.07);   // engine braking grows in lower gears
 
@@ -439,15 +478,19 @@ export class RaycastVehicle {
 
     // Skid detection & tire heat
     w.isSkidding = w.slipAngleDeg > 12 || Math.abs(w.slipRatioPct) > 20;
-    if (w.isSkidding) {
-      w.temperatureC = Math.min(145, w.temperatureC + dt * 18);
+    {   // thermal model: sliding power (F x slip speed) + flex heating from rolling in, convective cooling out (faster when moving / wet)
+      const slideP = Math.abs(latForceMagnitude * vLat) + Math.abs(longForceN * (w.angularVelocityRadS * R - vLong)), sp = Math.abs(vLong);
+      const heat = slideP / 4000 + 0.06 * sp * (w.punctured ? 3 : 1), cool = (w.temperatureC - this.ambientC) * (0.012 + 0.0009 * sp) * (1 + this.wetness * 0.6);
+      w.temperatureC = THREE.MathUtils.clamp(w.temperatureC + (heat - cool) * dt, this.ambientC, 160);
+      w.wearPct = Math.min(100, w.wearPct + (slideP * dt) / 150000 + (w.punctured ? 0.05 * sp * dt : 0));
+      if (w.temperatureC > 150 && w.wearPct > 85 && Math.random() < dt * 0.15) w.punctured = true;   // an overheated, bald tyre lets go
     }
   }
 
   static readonly WHEEL_R = 0.33;
   /** Engine torque delivered to one wheel (Nm, signed; negative in reverse). */
   private driveTorque(w: WheelState): number {
-    if (!w.isDriven || this.throttle <= 0 || this.shiftTimer > 0 || this.currentRpm >= this.config.engineMaxRpm * 0.985) return 0;
+    if (this.engineDead || !w.isDriven || this.throttle <= 0 || this.shiftTimer > 0 || this.currentRpm >= this.config.engineMaxRpm * 0.985) return 0;
     const share = this.config.driveType === 'AWD' ? 0.25 : 0.5;
     const t = this.calculateEngineTorque(this.currentRpm) * this.throttle * this.tuning.gearRatios[this.currentGear - 1] * this.tuning.finalDriveRatio * 0.9 * share;
     return this.reverse ? -t * 0.8 * Math.max(0, 1 - Math.max(0, -w.angularVelocityRadS * RaycastVehicle.WHEEL_R) / 9) : t;
@@ -456,7 +499,7 @@ export class RaycastVehicle {
   private brakeTorque(w: WheelState, i: number): number {
     const fz = (this.config.massKg * 9.81) / 4, R = RaycastVehicle.WHEEL_R;
     let t = 0;
-    if (this.brake > 0) { const bias = 2 * (i < 2 ? this.tuning.brakeBiasFrontPct / 100 : (100 - this.tuning.brakeBiasFrontPct) / 100); t = this.brake * (this.tuning.brakePressurePct / 100) * bias * fz * 1.5 * R * this.config.tireGripPeak; }
+    if (this.brake > 0) { const bias = 2 * (i < 2 ? this.tuning.brakeBiasFrontPct / 100 : (100 - this.tuning.brakeBiasFrontPct) / 100); t = this.brake * (this.tuning.brakePressurePct / 100) * bias * fz * 1.5 * R * this.config.tireGripPeak * (1 - THREE.MathUtils.clamp((w.rotorTemperatureC - 450) / 700, 0, 0.4)); }   // brake fade when the discs glow
     if (this.handbrake && i >= 2) t = Math.max(t, fz * 4 * R);
     return t;
   }

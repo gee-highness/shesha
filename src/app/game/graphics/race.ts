@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { WorldBuilder } from './world-builder';
 import type { RoadGraph, Route, RouteStep } from '../road-graph';
-import type { DynamicCollider, CarBody } from '../physics/collision';
+import type { CarBody } from '../physics/collision';
 import { makeCar, CarKind } from './car-gen';
 
 /** A street race: a chain of district snap points (meta.snaps keys) joined by the fastest roads. */
@@ -158,11 +158,6 @@ export class Race {
     this.status.phase = 'IDLE'; this.status.count = 0; if (was && !silent) this.onEvent?.('end');
   }
 
-  colliders(): DynamicCollider[] {
-    const out: DynamicCollider[] = []; if (!this.active) return out;
-    this.racers.forEach((r, i) => { for (const off of [-1.3, 0, 1.3]) out.push({ x: r.x + r.hd[0] * off, z: r.z + r.hd[1] * off, r: 1.0, vx: r.hd[0] * r.speed, vz: r.hd[1] * r.speed, mass: 1300, id: 2000 + i }); });
-    return out;
-  }
   /** Racers as oriented boxes for the player's collision solver. */
   bodies(): CarBody[] {
     if (!this.active) return [];
@@ -228,7 +223,7 @@ export class Race {
     st.remaining = Math.max(0, this.finishS - this.pS);
   }
 
-  update(dt: number, p: RacePose, traffic: DynamicCollider[]): void {
+  update(dt: number, p: RacePose, traffic: CarBody[]): void {
     const st = this.status; if (st.phase === 'IDLE') return;
     this.timer += dt;
     if (st.phase === 'COUNTDOWN') {

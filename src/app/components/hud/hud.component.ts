@@ -14,6 +14,7 @@ import { TelemetryService } from '../../services/telemetry.service';
 import { GamepadService } from '../../services/gamepad.service';
 import { FestivalService } from '../../services/festival.service';
 import { AudioService } from '../../services/audio.service';
+import { ProgressService } from '../../services/progress.service';
 import { EnvironmentService } from '../../services/environment.service';
 import type { WorldBuilder } from '../../game/graphics/world-builder';
 import { RaceService } from '../../services/race.service';
@@ -73,6 +74,7 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
 
       <!-- Top-right: time / weather / input -->
       <div class="absolute top-3 sm:top-4 pointer-events-auto hud-card px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-3 sm:gap-4 text-xs" [ngClass]="compact() ? 'right-[64px]' : 'right-3 sm:right-4'">
+        <div class="flex items-center gap-1 font-mono font-bold text-emerald-300" title="Cash (bank: E{{ progress.bank() }})">E{{ progress.cash() }}</div>
         <div class="flex items-center gap-1.5"><mat-icon class="text-amber-300 !text-base">schedule</mat-icon><span class="font-mono font-semibold">{{ formatTimeOfDay() }}</span></div>
         <div class="flex items-center gap-1.5"><mat-icon class="text-sky-300 !text-base">{{ getWeatherIcon() }}</mat-icon><span class="capitalize" [class.hidden]="compact()">{{ envService.weather().toLowerCase().replace('_', ' ') }}</span></div>
         <div class="items-center gap-1.5" [ngClass]="compact() ? 'hidden' : 'hidden md:flex'" [class.text-emerald-300]="gamepadService.isConnected()" [class.text-zinc-500]="!gamepadService.isConnected()">
@@ -137,8 +139,49 @@ import { WorldPipelineService } from '../../services/world-pipeline.service';
         <canvas #minimapCanvas width="224" height="224" class="w-full aspect-square rounded-xl"></canvas>
       </div>
 
+      <!-- Mission objective -->
+      @if (objective(); as o) {
+        <div class="absolute pointer-events-none top-[84px] left-1/2 -translate-x-1/2 hud-card px-4 py-2 text-sm text-center max-w-[70vw]">
+          <div class="text-[10px] font-bold tracking-[0.3em] text-amber-300">{{ o.title }}</div>
+          <div class="font-semibold">{{ o.text }}@if (o.t > 0) { <span class="ml-2 font-mono text-amber-200">{{ o.t }}s</span> }</div>
+        </div>
+      }
+      <!-- Wanted level -->
+      @if (wanted(); as w) {
+        <div class="absolute pointer-events-none top-[84px] right-24 max-sm:right-16 flex gap-1 text-2xl" [class.animate-pulse]="w.search">
+          @for (i of [1, 2, 3, 4, 5]; track i) { <span [class]="i <= w.stars ? 'text-amber-300 drop-shadow-[0_0_6px_rgba(255,200,0,.8)]' : 'text-zinc-600/70'">★</span> }
+        </div>
+      }
+      @if (flight(); as f) { <div class="absolute pointer-events-none bottom-6 left-1/2 -translate-x-1/2 hud-card p-3 flex gap-6 font-mono text-sm text-amber-100"><div>SPD <b>{{ f.spd }}</b> km/h</div><div>ALT <b>{{ f.alt }}</b> m</div><div>THR <b>{{ f.thr }}</b>%</div></div> }
+      @if (cutscene(); as c) {
+        <div class="absolute inset-x-0 top-0 h-[11vh] bg-black pointer-events-none"></div><div class="absolute inset-x-0 bottom-0 h-[16vh] bg-black pointer-events-none flex flex-col items-center justify-center px-6 text-center">
+          <div class="text-amber-300 text-xs font-bold tracking-[0.3em] uppercase">{{ c.giver }}</div><div class="text-white text-base max-w-3xl">{{ c.text }}</div></div>
+      }
+      @if (lock(); as l) { <div class="absolute pointer-events-none w-10 h-10 -ml-5 -mt-5 rounded-full border-2 border-red-500 shadow-[0_0_8px_rgba(255,0,0,.7)]" [style.left.px]="l.x" [style.top.px]="l.y"></div> }
+      @if (wheel(); as w) {
+        <div class="absolute inset-0 pointer-events-none flex items-center justify-center bg-black/35">
+          <div class="relative w-[340px] h-[340px]">
+            @for (it of w.items; track it.name; let i = $index) {
+              <div class="absolute w-[84px] -ml-[42px] -mt-[18px] text-center text-xs font-bold rounded-lg px-1 py-2 border" [class.opacity-35]="!it.own" [class.bg-amber-400]="i === w.sel" [class.text-black]="i === w.sel" [class.bg-zinc-900]="i !== w.sel" [class.text-white]="i !== w.sel" [class.border-white]="i === w.sel" [class.border-zinc-600]="i !== w.sel"
+                [style.left.px]="170 + 135 * sin(i, w.items.length)" [style.top.px]="170 - 135 * cos(i, w.items.length)">{{ it.name }}<div class="font-mono text-[10px] font-normal">{{ it.ammo }}</div></div>
+            }
+          </div>
+        </div>
+      }
+      <!-- On foot: health + stamina instead of the gauges -->
+      @if (foot(); as f) {
+        <div class="absolute pointer-events-none bottom-6 right-20 max-sm:right-16 w-[200px] hud-card p-3 space-y-2">
+          <div class="text-[10px] font-bold tracking-[0.3em] text-zinc-300">ON FOOT · E TO ENTER</div>
+          <div class="text-sm font-black text-amber-200 font-mono">{{ f.weapon }}</div>
+          <div class="h-2 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-emerald-400" [style.width.%]="f.health"></div></div>
+          <div class="h-1.5 rounded bg-zinc-800 overflow-hidden"><div class="h-full bg-sky-400" [style.width.%]="f.stamina"></div></div>
+        </div>
+      }
+      @if (!foot() && carHealth() < 100) {
+        <div class="absolute pointer-events-none bottom-1 right-24 max-sm:right-16 w-[160px] h-1.5 rounded bg-zinc-800 overflow-hidden"><div class="h-full" [class]="carHealth() > 50 ? 'bg-emerald-400' : carHealth() > 20 ? 'bg-amber-400' : 'bg-red-500'" [style.width.%]="carHealth()"></div></div>
+      }
       <!-- Bottom-right: gauge cluster -->
-      <div class="absolute pointer-events-none" [ngClass]="compact() ? 'top-[72px] right-3' : 'bottom-5 right-20 max-sm:right-16'">
+      <div class="absolute pointer-events-none" [class.hidden]="foot()" [ngClass]="compact() ? 'top-[72px] right-3' : 'bottom-5 right-20 max-sm:right-16'">
         <div class="relative" [ngClass]="compact() ? 'w-[128px] h-[128px]' : 'w-[250px] h-[250px] max-sm:w-[190px] max-sm:h-[190px]'">
           <canvas #gaugeCanvas width="320" height="320" class="absolute inset-0 w-full h-full"></canvas>
           <div class="absolute inset-0 flex flex-col items-center justify-center">
@@ -238,6 +281,7 @@ export class HudComponent {
   public festivalService = inject(FestivalService);
   public audioService = inject(AudioService);
   public envService = inject(EnvironmentService);
+  public progress = inject(ProgressService);
   public worldPipeline = inject(WorldPipelineService);
   public hapticsService = inject(HapticsService);
   public settings = inject(SettingsService);
@@ -246,6 +290,20 @@ export class HudComponent {
   public drive = inject(DriveStateService);
   compact = input<boolean>(false);
 
+  /** Set by the app while the player is on foot (percentages), null while driving. */
+  /** Wanted stars (null = clean); `search` = the police have lost sight of you. */
+  /** Current mission objective (null = free roam). */
+  readonly objective = signal<{ title: string; text: string; t: number } | null>(null);
+  /** Car condition 0..100. */
+  readonly carHealth = signal(100);
+  readonly wanted = signal<{ stars: number; search: boolean } | null>(null);
+  readonly flight = signal<{ spd: number; alt: number; thr: number } | null>(null);
+  readonly cutscene = signal<{ giver: string; text: string } | null>(null);
+  readonly lock = signal<{ x: number; y: number } | null>(null);
+  readonly wheel = signal<{ items: { name: string; own: boolean; ammo: string }[]; sel: number } | null>(null);
+  sin(i: number, n: number): number { return Math.sin((i / n) * Math.PI * 2); }
+  cos(i: number, n: number): number { return Math.cos((i / n) * Math.PI * 2); }
+  readonly foot = signal<{ health: number; stamina: number; weapon?: string } | null>(null);
   @ViewChild('minimapCanvas', { static: false }) minimapCanvasRef!: ElementRef<HTMLCanvasElement>;
 
   // Outputs for opening modals / cycling modes

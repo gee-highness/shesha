@@ -48,3 +48,4 @@ Thumbs.db
 .phys/
 *.apk
 /release
+scripts/__pycache__/

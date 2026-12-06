@@ -17,7 +17,7 @@ OUT = os.path.expanduser(args[0] if args else "~/osm_all"); os.makedirs(OUT, exi
 S, W, N, E = [float(v) for v in opt.get("--bbox", "-26.62,31.05,-26.28,31.48").split(",")]
 ONLY = set(opt["--only"].split(",")) if "--only" in opt else None
 TILES = int(opt.get("--tiles", "0"))   # 0 = automatic per category
-ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+ENDPOINTS = os.environ.get("OVERPASS", "https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter").split(",")
 
 # category -> (selectors, tiles per side)
 CATS = {

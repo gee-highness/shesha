@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 osm, osm2, src, out = sys.argv[1:5]
 LAT0, LON0 = -26.4966, 31.3826
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110574.0
-X0, X1, Z0, Z1 = -10500, 6500, -6500, 5500; R = 2.0
+X0, X1, Z0, Z1 = -28500, 6500, -23500, 5500; R = 2.0
 P = lambda lat, lon: ((lon - LON0) * KX, -(lat - LAT0) * KZ)
 W, H = int((X1 - X0) / R), int((Z1 - Z0) / R)
 mask = Image.new("L", (W, H), 0); dr = ImageDraw.Draw(mask); n_osm = 0

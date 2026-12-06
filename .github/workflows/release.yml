@@ -30,7 +30,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
       - run: npx electron-builder --linux --publish never
       - env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release upload "$TAG" release/*.AppImage release/*.pacman release/*.tar.gz --clobber
+        run: |
+          cp release/*.pacman shesha-linux.pacman; cp release/*.AppImage shesha-linux.AppImage
+          gh release upload "$TAG" release/*.AppImage release/*.pacman release/*.tar.gz shesha-linux.pacman shesha-linux.AppImage --clobber
   android:
     needs: create
     runs-on: ubuntu-latest
@@ -60,4 +62,6 @@ jobs:
       - run: npx electron-builder --win --publish never
       - env: { GH_TOKEN: '${{ github.token }}' }
         shell: bash
-        run: gh release upload "$TAG" release/*.exe --clobber
+        run: |
+          cp release/*Setup*.exe shesha-windows-setup.exe
+          gh release upload "$TAG" release/*.exe shesha-windows-setup.exe --clobber

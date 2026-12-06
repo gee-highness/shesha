@@ -220,3 +220,8 @@ Done and pushed on `ccr-cac88f1d-gkebu8` (see bullets above plus):
 - Vehicles: per-fragment material models (`vehicleSurfaces` in car-gen), higher-resolution lofts with rounded bumpers.
 - Collisions: oriented-box car-vs-car impulses (`boxContact`/`carImpulse` in collision.ts); hit traffic becomes a sliding rigid body (`road-traffic.ts` crashStep). Tests in `scripts/physics_test.mjs`.
 - Pedestrians: V-Me VRoid bodies + looks + walkCycle (`ped-avatars.ts`, `assets/models/people`), merged to one skinned mesh / atlas each; nearest 8 (4 on phones) within 45 m, instanced figures beyond.
+
+## v0.6.1
+- One rigid car (placeholder never drawn; model fixed to the physics body with per-wheel suspension travel).
+- Player lamps follow the real state; real-size collision footprints and cameras; tree impostor/model hand-off exact.
+- Release assets also uploaded under fixed names; README links use releases/latest.

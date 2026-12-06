@@ -13,7 +13,7 @@ dir3 = sys.argv[5] if len(sys.argv) > 5 else None   # optional third fetch (fetc
 os.makedirs(out, exist_ok=True)
 LAT0, LON0 = -26.4966, 31.3826
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110574.0
-X0, X1, Z0, Z1 = -10500, 6500, -6500, 5500   # Manzini + Matsapha + outskirts (17 x 12 km)
+X0, X1, Z0, Z1 = -28500, 6500, -23500, 5500   # Manzini + Matsapha + MR3 corridor to Ezulwini and Malkerns (35 x 29 km)
 PX = 10  # ground raster cell, metres
 random.seed(7)
 
@@ -116,7 +116,6 @@ def roof_shape(g, area):
     ROOF_SHAPE[0] += 1; return 0
 # ---------------- DEM -> Int16 decimetres
 dem = json.load(open(dem_path))
-open(f"{out}/height.bin", "wb").write(struct.pack(f"<{len(dem['h'])}h", *[int(round(h * 10)) for h in dem["h"]]))
 
 # ---------------- roads
 CL = {"motorway": 0, "motorway_link": 0, "trunk": 1, "trunk_link": 1, "primary": 2, "primary_link": 2,
@@ -413,6 +412,14 @@ bays = 0
 for r in roads:
     if 3 <= r["c"] <= 5 and not r["u"] and not r["b"] and way_density(r) >= 7 and not (r["o"] and r["w"] > 8):
         r["w"] = round(r["w"] + 4.8, 1); r["bay"] = 1; bays += 1
+# ---------------- vertical alignment (docs/CIVIL_PLAN.md phase 1): designed profile y[] per road, terrain conformed to it
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import road_profile
+_req = dict(req)
+roads, dem_hc, prof_stats = road_profile.solve(roads, dem, _req, [-0.04, -0.04, -0.05, -0.06, -0.07, -0.08, -0.1, -0.1, -0.12, -0.3])
+print("road profile:", prof_stats)
+open(f"{out}/height.bin", "wb").write(struct.pack(f"<{len(dem_hc)}h", *[int(round(h * 10)) for h in dem_hc]))
+dem["h"] = dem_hc
 json.dump({"roads": roads, "water": water_polys, "rails": rails, "crossings": level_x}, open(f"{out}/roads.json", "w"), separators=(",", ":"))
 print("parking-lane streets", bays)
 def pip(g, x, z):
@@ -659,7 +666,7 @@ ca = ca * (1 - 0.85 * core[..., None]) + np.array([134, 132, 126], np.float32) *
 ka[(np.clip((dens - 0.05) / 0.10, 0, 1) * soft > 0.5) & (ka != 8)] = 8
 if not REAL_GROUND: ca[_bm > 0.5] = ca[_bm > 0.5] * 0.8                                 # contact darkening under footprints
 col = Image.fromarray(ca.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)); cls = Image.fromarray(ka)
-col.save(f"{out}/groundcolor.png", optimize=True); cls.save(f"{out}/groundclass.png", optimize=True)
+col.convert("RGB").save(f"{out}/groundcolor.jpg", quality=88, optimize=True); cls.save(f"{out}/groundclass.png", optimize=True)
 # ---------------- trees from raster: density per m2 by ground class (5 forest, 8 gardens, 1 bushveld, 2 grass, 4 farmland)
 arr = np.array(cls); trees = []
 for cid, per_m2 in ((5, 1 / 350), (8, 1 / 1100), (1, 1 / 3200), (2, 1 / 6000), (4, 1 / 12000)):
@@ -668,7 +675,7 @@ for cid, per_m2 in ((5, 1 / 350), (8, 1 / 1100), (1, 1 / 3200), (2, 1 / 6000), (
     keep = np.random.default_rng(cid).random(len(xs)) < prob
     for xi, yi in zip(xs[keep], ys[keep]):
         trees.append((X0 + (xi + random.random()) * PX, Z0 + (yi + random.random()) * PX, cid))
-random.shuffle(trees); trees = trees[:90000]
+random.shuffle(trees); trees = trees[:140000]
 open(f"{out}/trees.bin", "wb").write(b"".join(struct.pack("<ffB", x, z, c) for x, z, c in trees))
 print("trees", len(trees))
 
@@ -677,7 +684,7 @@ pts = load("points")
 pts3 = [e for e in load3("points3") if e.get("type") == "node" and "tags" in e]
 places = [{"n": e["tags"]["name"], "k": e["tags"]["place"], "p": [round(v, 1) for v in P(e["lat"], e["lon"])]}
           for e in pts if e["tags"].get("place") in ("city", "town", "suburb", "village", "neighbourhood", "hamlet")]
-KEEP = ("mall", "supermarket", "marketplace", "fuel", "hospital", "bus_station", "school", "college", "university", "place_of_worship", "bank", "police", "restaurant", "fast_food", "convenience")
+KEEP = ("mall", "supermarket", "marketplace", "fuel", "hospital", "bus_station", "school", "college", "university", "place_of_worship", "bank", "police", "restaurant", "fast_food", "convenience", "hotel", "attraction", "clothes", "hairdresser", "cinema", "casino", "pharmacy", "library", "townhall", "courthouse", "post_office", "museum", "guest_house", "hostel", "theatre", "nightclub", "bar", "cafe")
 pois = []
 for e in pts:
     t = e["tags"]; k = t.get("amenity") or t.get("shop") or t.get("tourism")
@@ -712,7 +719,9 @@ for r in roads:
             if dx > 0 and (best is None or d < best[0]) and math.hypot(dx, dz) > 4: best = (d, p[i] / 10, p[i + 1] / 10, dx, dz)
 spawn = {"x": best[1], "z": best[2], "yaw": math.atan2(best[3], best[4])}
 want = {"manzini": (-26.4966, 31.3826), "matsapha": (-26.4945, 31.3084), "fairview": (-26.478, 31.376), "ngwane_park": (-26.5228, 31.373),
-        "kwaluseni": (-26.482, 31.297), "airport": (-26.529, 31.3075), "moneni": (-26.505, 31.41)}
+        "kwaluseni": (-26.482, 31.297), "airport": (-26.529, 31.3075), "moneni": (-26.505, 31.41),
+        "malkerns": (-26.5319, 31.189), "ezulwini": (-26.4018, 31.1783), "lobamba": (-26.4463, 31.2084),
+        "mbabane": (-26.3257, 31.1447), "mantenga": (-26.4467, 31.1628), "happy_valley": (-26.4398, 31.1896), "mlilwane": (-26.4799, 31.1962)}
 snaps = {k: snap(*P(*v)) for k, v in want.items()}
 _ortho = {"ortho": {"bounds": OB}} if ORTHO is not None and os.path.exists(f"{out}/ortho.jpg") else {}
 meta = {**_ortho, "lat0": LAT0, "lon0": LON0, "bounds": [X0, X1, Z0, Z1], "px": PX, "gw": W, "gh": H,

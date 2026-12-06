@@ -34,6 +34,8 @@ export class AudioService {
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
 
+  /** The shared context + master bus (null until unlocked) for the radio and ambience. */
+  public bus(): { ctx: AudioContext; out: GainNode } | null { return this.ctx && this.masterGain && this.isUnlocked ? { ctx: this.ctx, out: this.masterGain } : null; }
   public unlockAudio(): void {
     if (this.isUnlocked) return;
     try {
@@ -265,14 +267,14 @@ export class AudioService {
 
   /** Police siren wail: level 0..1 (0 stops it). Distance falloff is decided by the caller. */
   private siren: { o: OscillatorNode; l: OscillatorNode; g: GainNode } | null = null;
-  public setSiren(level: number): void {
+  public setSiren(level: number, pitch = 1): void {
     if (!this.ctx || !this.isUnlocked || !this.masterGain) return;
     if (level > 0.02 && !this.siren && !this.isMuted()) {
       const o = this.ctx.createOscillator(), l = this.ctx.createOscillator(), lg = this.ctx.createGain(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter();
       o.type = 'sawtooth'; o.frequency.value = 900; l.type = 'sine'; l.frequency.value = 0.55; lg.gain.value = 320; f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.7;
       l.connect(lg); lg.connect(o.frequency); o.connect(f); f.connect(g); g.gain.value = 0; g.connect(this.masterGain); o.start(); l.start(); this.siren = { o, l, g };
     }
-    if (this.siren) { const t = this.ctx.currentTime; this.siren.g.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.1, t, 0.15); if (level <= 0.02 && this.siren.g.gain.value < 0.002) { this.siren.o.stop(); this.siren.l.stop(); this.siren = null; } }
+    if (this.siren) { const t = this.ctx.currentTime; this.siren.o.detune.setTargetAtTime(1200 * Math.log2(pitch), t, 0.2); this.siren.g.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.1, t, 0.15); if (level <= 0.02 && this.siren.g.gain.value < 0.002) { this.siren.o.stop(); this.siren.l.stop(); this.siren = null; } }
   }
 
   /** Car horn: two detuned square tones (a "two-tone" horn), held while `on`. */
@@ -377,6 +379,36 @@ export class AudioService {
     } catch {
       return;
     }
+  }
+
+  /** Pistol shot: a noise crack through a falling low-pass plus a low thump. */
+  public playShot(dist = 0): void {
+    if (!this.ctx || !this.isUnlocked || this.isMuted() || !this.masterGain) return;
+    try {
+      const t = this.ctx.currentTime, n = Math.floor(this.ctx.sampleRate * 0.3), buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(dist > 40 ? 1500 : 6000, t); lp.frequency.exponentialRampToValueAtTime(400, t + 0.25);
+      const g = this.ctx.createGain(), vol = 0.8 * this.sfxVolume() / (1 + dist / 30); g.gain.setValueAtTime(vol, t);
+      src.connect(lp).connect(g).connect(this.masterGain); src.start(t);
+      this.playCollision(0.5 / (1 + dist / 30));
+    } catch { return; }
+  }
+
+  private chirpT = 0;
+  /** Ambience: bird chirps by day (more away from town), a low crowd murmur near people. Call every frame. */
+  public ambientTick(dt: number, daylight: boolean, rural: boolean, peopleNear: number): void {
+    if (!this.ctx || !this.isUnlocked || this.isMuted()) return;
+    this.chirpT -= dt; if (this.chirpT > 0) return;
+    this.chirpT = (rural ? 0.8 : 2.5) + Math.random() * (rural ? 2.5 : 6);
+    const t = this.ctx.currentTime;
+    if (daylight) { const n = 2 + Math.floor(Math.random() * 3), base = 2200 + Math.random() * 1800; for (let i = 0; i < n; i++) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), s = t + i * 0.11; o.type = 'sine'; o.frequency.setValueAtTime(base, s); o.frequency.exponentialRampToValueAtTime(base * (1.2 + Math.random() * 0.5), s + 0.07);
+      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.05 * this.sfxVolume(), s + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, s + 0.09); o.connect(g).connect(this.masterGain!); o.start(s); o.stop(s + 0.1); } }
+    else { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'sine'; o.frequency.value = 3800 + Math.random() * 200;   // night: crickets
+      g.gain.setValueAtTime(0, t); for (let k = 0; k < 6; k++) { g.gain.setValueAtTime(0.018 * this.sfxVolume(), t + k * 0.07); g.gain.setValueAtTime(0, t + k * 0.07 + 0.035); } o.connect(g).connect(this.masterGain!); o.start(t); o.stop(t + 0.5); }
+    if (peopleNear > 3 && Math.random() < 0.4) { const n = Math.floor(this.ctx.sampleRate * 0.6), buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / n) * Math.PI);
+      const src = this.ctx.createBufferSource(), bp = this.ctx.createBiquadFilter(), g = this.ctx.createGain(); src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 450 + Math.random() * 250; bp.Q.value = 1.5; g.gain.value = 0.05 * this.sfxVolume(); src.connect(bp).connect(g).connect(this.masterGain!); src.start(t); }
   }
 
   /**

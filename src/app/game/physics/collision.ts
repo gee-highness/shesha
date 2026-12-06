@@ -85,6 +85,11 @@ export class CollisionWorld {
     return true;
   }
 
+  /** Index of the polygon added last (for setPolyActive). */
+  lastPoly(): number { return this.polys.length - 1; }
+  /** Switch a polygon's blocking on / off (a locked door): off moves its height band out of reach. */
+  setPolyActive(i: number, active: boolean, y0: number, y1: number): void { if (i < 0 || i >= this.polys.length) return; this.polyY[i * 2] = active ? y0 : 1e9; this.polyY[i * 2 + 1] = active ? y1 : 1e9 + 1; }
+
   addCircle(x: number, z: number, r: number, y0 = -1e9, y1 = 1e9, keep = false): boolean {
     if (!keep && this.clear && this.clear(x, z, r, y0, y1)) { this.cut++; return false; }
     const idx = this.circles.length / 3; this.circles.push(x, z, r); this.circleY.push(y0, y1);
@@ -201,13 +206,37 @@ export class CollisionWorld {
     return false;
   }
 
+  /** Push a standing person (circle `r` at feet height `y`) out of walls, trees and poles. Returns true if anything was touched. */
+  pushCircle(pos: { x: number; z: number }, r: number, y: number): boolean {
+    const c = { nx: 0, nz: 0, pen: 0 }; let hit = false;
+    for (let pass = 0; pass < 3; pass++) {
+      const gx = Math.floor(pos.x / this.CELL), gz = Math.floor(pos.z / this.CELL);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const key = this.key(gx + a, gz + b);
+        const pl = this.polyGrid.get(key);
+        if (pl) for (const i of pl) {
+          if (y > this.polyY[i * 2 + 1] + (this.polyRoof[i] ? -0.3 : 0.4) || y < this.polyY[i * 2] - 1.6) continue;
+          const bb = i * 4; if (pos.x < this.polyBox[bb] - r || pos.x > this.polyBox[bb + 2] + r || pos.z < this.polyBox[bb + 1] - r || pos.z > this.polyBox[bb + 3] + r) continue;
+          if (this.polyContact(i, pos.x, pos.z, r, c)) { pos.x += c.nx * c.pen; pos.z += c.nz * c.pen; hit = true; }
+        }
+        const cl = this.circleGrid.get(key);
+        if (cl) for (const i of cl) {
+          if (y > this.circleY[i * 2 + 1] + 0.4 || y < this.circleY[i * 2] - 1.6) continue;
+          const ox = this.circles[i * 3], oz = this.circles[i * 3 + 1], need = r + this.circles[i * 3 + 2], dx = pos.x - ox, dz = pos.z - oz, d = Math.hypot(dx, dz);
+          if (d < need) { const inv = 1 / Math.max(d, 1e-5); pos.x = ox + dx * inv * need; pos.z = oz + dz * inv * need; hit = true; }
+        }
+      }
+    }
+    return hit;
+  }
+
   /**
    * Resolve the car against statics and moving colliders. Call once per physics step, after integration.
    * `prev` = where the car was before this step: the move is swept in <=0.3 m slices so a fast car can never skip through a thin wall or pole.
    */
   resolve(v: RaycastVehicle, dynamics: DynamicCollider[] = [], dt = 1 / 60, prev?: { x: number; y: number; z: number }, bodies: CarBody[] = []): CollisionResult {
     const res: CollisionResult = { impactSpeed: 0, hitKind: 'none', hitId: -1, hits: [] };
-    const L = v.config.wheelBaseM + 1.45, rad = Math.max(0.9, v.config.trackWidthM * 0.52);
+    const L = v.config.bodyLengthM ?? v.config.wheelBaseM + 1.45, rad = Math.min(L / 2, Math.max(0.45, (v.config.bodyWidthM ?? v.config.trackWidthM * 1.04) / 2));   // the model's real footprint
     const count = Math.max(3, Math.round(L / (rad * 1.2)));
     const fwd = CollisionWorld._fwd.set(0, 0, 1).applyQuaternion(v.quaternion);
     if (prev) {
@@ -277,7 +306,7 @@ export class CollisionWorld {
     // ---- vehicle vs vehicle: oriented boxes, impulses shared by mass and inertia (the other car is pushed and spun too)
     if (bodies.length) {
       const fq = CollisionWorld._fwd.set(0, 0, 1).applyQuaternion(v.quaternion), yaw = Math.atan2(fq.x, fq.z);
-      const me: CarBody = { id: -1, x: v.position.x, z: v.position.z, yaw, hl: v.config.wheelBaseM / 2 + 0.95, hw: v.config.trackWidthM / 2 + 0.14, vx: v.velocity.x, vz: v.velocity.z, w: v.angularVelocity.y, mass: v.config.massKg };
+      const me: CarBody = { id: -1, x: v.position.x, z: v.position.z, yaw, hl: (v.config.bodyLengthM ?? v.config.wheelBaseM + 1.9) / 2, hw: (v.config.bodyWidthM ?? v.config.trackWidthM + 0.28) / 2, vx: v.velocity.x, vz: v.velocity.z, w: v.angularVelocity.y, mass: v.config.massKg };
       for (const src of bodies) {
         const o: CarBody = { ...src };   // work on a copy: the caller applies the returned impulse to its own car
         if (Math.abs(o.x - me.x) > me.hl + o.hl + 2 || Math.abs(o.z - me.z) > me.hl + o.hl + 2) continue;

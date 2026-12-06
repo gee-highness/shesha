@@ -1,6 +1,6 @@
 // Headless physics benchmark. Build + run:
 import * as THREE from 'three';
-// Build + run: npx esbuild src/app/game/physics/raycast-vehicle.ts src/app/game/physics/collision.ts src/app/services/tuning.service.ts --bundle --platform=node --format=esm --outdir=.phys --tsconfig-raw='{"compilerOptions":{"experimentalDecorators":true}}' --external:@angular/core --external:three && node scripts/physics_test.mjs
+// Build + run: npx esbuild src/app/game/physics/raycast-vehicle.ts src/app/game/physics/collision.ts src/app/game/trailer.ts src/app/services/tuning.service.ts --bundle --platform=node --format=esm --outdir=.phys --tsconfig-raw='{"compilerOptions":{"experimentalDecorators":true}}' --external:@angular/core --external:three && node scripts/physics_test.mjs
 
 
 const { RaycastVehicle } = await import('../.phys/game/physics/raycast-vehicle.js');
@@ -131,3 +131,81 @@ console.log('\n== car vs car');
   run('T-bone 50 km/h into its rear door', (v, b) => { v.velocity.set(0, 0, 13.9); b.yaw = Math.PI / 2; b.x = 1.2; }, 90);
   run('offset head-on, both 40 km/h', (v, b) => { v.velocity.set(0, 0, 11.1); b.yaw = Math.PI; b.vz = -11.1; b.x = 1.0; }, 90);
 }
+
+// ---------------- tyre thermal / wear / wet / puncture / water / wind (physics v2)
+console.log('\n== tyre + environment physics');
+let fails2 = 0; const check = (name, ok, info = '') => { if (!ok) fails2++; console.log('%s %s %s', ok ? 'OK  ' : 'FAIL', name, info); };
+const brakeDist = (v) => { v.velocity.set(0, 0, 27.78); v.throttle = 0; v.brake = 1; let d = 0, t = 0; while (kmh(v) > 2 && t < 15) { v.updatePhysics(DT, ground); d += v.velocity.length() * DT; t += DT; } return d; };
+{ // temperature rises when cornering hard, and cools down again
+  const v = mk('AWD_GRIP'); settle(v, 1); v.velocity.set(0, 0, 100 / 3.6); v.steerInput = 0.9;
+  for (let i = 0; i < 20 / DT; i++) { const err = 100 - kmh(v); v.throttle = Math.max(0, Math.min(1, err * 0.08)); v.brake = Math.max(0, Math.min(1, -err * 0.08)); v.updatePhysics(DT, ground); }
+  const hot = v.wheels[0].temperatureC, wear = v.wheels[0].wearPct; v.steerInput = 0; v.velocity.set(0, 0, 25); v.quaternion.identity(); v.angularVelocity.set(0, 0, 0);
+  for (let i = 0; i < 60 / DT; i++) { v.throttle = 0.15; v.updatePhysics(DT, ground); }
+  check('tyres heat up cornering hard', hot > 80, `(${hot.toFixed(0)} C front-left, wear ${wear.toFixed(2)}%)`);
+  check('tyres cool again when driven straight', v.wheels[0].temperatureC < hot - 10, `(${v.wheels[0].temperatureC.toFixed(0)} C)`);
+  check('tyre wear accumulates but stays sane', wear > 0 && wear < 20);
+}
+{ // cold tyres brake a bit longer than warm ones
+  const cold = mk('AWD_GRIP'); settle(cold, 1); for (const w of cold.wheels) w.temperatureC = 25;
+  const warm = mk('AWD_GRIP'); settle(warm, 1); for (const w of warm.wheels) w.temperatureC = 92;
+  const dc = brakeDist(cold), dw = brakeDist(warm); check('cold tyres brake longer than warm', dc > dw * 1.03, `(${dc.toFixed(1)} m vs ${dw.toFixed(1)} m)`);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); for (const w of a.wheels) w.temperatureC = 92; for (const w of b.wheels) w.temperatureC = 92; a.wetness = 0; b.wetness = 1;
+  const d0 = brakeDist(a), d1 = brakeDist(b); check('wet road lengthens braking', d1 > d0 * 1.2, `(${d0.toFixed(1)} m dry, ${d1.toFixed(1)} m wet)`);
+  const c = mk('AWD_GRIP'), d = mk('AWD_GRIP'); settle(c, 1); settle(d, 1); c.wetness = d.wetness = 1; for (const w of d.wheels) w.wearPct = 90;
+  c.velocity.set(0, 0, 33); d.velocity.set(0, 0, 33); c.steerInput = d.steerInput = 0.25; let gc = 0, gd = 0; for (let i = 0; i < 2 / DT; i++) { c.updatePhysics(DT, ground); d.updatePhysics(DT, ground); gc += Math.abs(c.gForceLateral); gd += Math.abs(d.gForceLateral); }
+  check('bald tyres aquaplane worse in the wet at speed', gd < gc * 0.95, `(${(gc / 120).toFixed(2)} g new, ${(gd / 120).toFixed(2)} g bald)`);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); for (const w of a.wheels) w.temperatureC = 92; for (const w of b.wheels) w.temperatureC = 92; b.puncture(0);
+  a.velocity.set(0, 0, 20); b.velocity.set(0, 0, 20); for (let i = 0; i < 1 / DT; i++) { a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
+  check('punctured tyre loses grip', b.wheels[0].gripFactor < a.wheels[0].gripFactor * 0.6, `(${b.wheels[0].gripFactor.toFixed(2)} vs ${a.wheels[0].gripFactor.toFixed(2)})`);
+  b.service(); check('service() fits new tyres', !b.wheels[0].punctured && b.wheels[0].wearPct === 0);
+}
+{ // water: a car driven into a pond slows hard, floats (does not sink to the bed), and an engine under water stalls
+  const v = mk('AWD_GRIP'); settle(v, 1); v.waterAt = (x, z) => (z > 20 ? 1.2 : null); v.velocity.set(0, 0, 20);
+  let minY = 9, nan = false; for (let i = 0; i < 12 / DT; i++) { v.throttle = 1; v.updatePhysics(DT, ground); minY = Math.min(minY, v.position.y); if (!isFinite(v.position.y)) nan = true; }
+  check('car slows in water', kmh(v) < 40, `(${kmh(v).toFixed(0)} km/h)`); check('car is buoyant, finite', !nan && minY > -1.5, `(min y ${minY.toFixed(2)})`);
+  check('deep water drowns the engine', v.engineDead || v.waterDepth < 0.9, `(depth ${v.waterDepth.toFixed(2)}, dead ${v.engineDead})`);
+  v.service(); check('service() restarts a drowned engine', !v.engineDead);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'), c = mk('AWD_GRIP'); for (const v of [a, b, c]) settle(v, 1); b.wind.set(15, 0, 0); c.wind.set(0, 0, -15); for (const v of [a, b, c]) v.velocity.set(0, 0, 28);
+  let la = 0, lb = 0; for (let i = 0; i < 2 / DT; i++) { for (const v of [a, b, c]) { v.throttle = 0; v.updatePhysics(DT, ground); } la += a.wheels.reduce((s, w) => s + Math.abs(w.lateralForceN), 0); lb += b.wheels.reduce((s, w) => s + Math.abs(w.lateralForceN), 0); }
+  check('crosswind loads the tyres sideways', lb > la + 50 * 120 * 0.5, `(sum lateral ${(lb / 120).toFixed(0)} N vs ${(la / 120).toFixed(0)} N)`);
+  check('headwind slows the car more than still air', c.velocity.z < a.velocity.z - 0.15, `(${c.velocity.z.toFixed(2)} vs ${a.velocity.z.toFixed(2)} m/s)`);
+}
+{ // brake fade: repeated 160->0 stops overheat the discs and lengthen the stop
+  const v = mk('AWD_GRIP'); settle(v, 1); const stops = [];
+  for (let n = 0; n < 6; n++) { v.velocity.set(0, 0, 44); v.quaternion.identity(); v.angularVelocity.set(0, 0, 0); for (const w of v.wheels) w.angularVelocityRadS = 44 / 0.33; v.throttle = 0; v.brake = 1; let d = 0, t = 0; while (kmh(v) > 2 && t < 15) { v.updatePhysics(DT, ground); d += v.velocity.length() * DT; t += DT; } stops.push(d); v.brake = 0; }
+  check('brakes fade after repeated hard stops', stops[5] > stops[0] * 1.04, `(${stops.map((d) => d.toFixed(0)).join(' / ')} m, discs ${v.wheels[0].rotorTemperatureC.toFixed(0)} C)`);
+}
+{ const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); b.pull = 0.12; a.velocity.set(0, 0, 25); b.velocity.set(0, 0, 25);
+  for (let i = 0; i < 3 / DT; i++) { a.throttle = b.throttle = 0.3; a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
+  check('bent steering pulls to one side', Math.abs(b.position.x) > Math.abs(a.position.x) + 1, `(drift ${b.position.x.toFixed(1)} m vs ${a.position.x.toFixed(1)} m in 3 s)`);
+}
+{ // trailer: straightens out when towed straight, swings inside the car's path in a turn, jackknifes in reverse
+  const { Trailer } = await import('../.phys/game/trailer.js'); const T = new THREE.Vector3(); const sim = (steerRate, speed, secs, a0 = 0) => {
+    const t = new Trailer({ add() {} }); let yaw = 0; const pos = new THREE.Vector3(0, 0, 0); t.attach(pos, yaw, 2.4); t.yaw = a0; let maxA = 0;
+    for (let i = 0; i < secs / DT; i++) { yaw += steerRate * DT; const vel = T.set(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed); pos.addScaledVector(vel, DT); t.update(pos, yaw, vel, DT); maxA = Math.max(maxA, Math.abs(t.angle)); }
+    return { angle: t.angle, maxA }; };
+  const straight = sim(0, 20, 8, 0.5), turn = sim(0.25, 12, 8), rev = sim(0.05, -4, 12, 0.02);
+  check('trailer straightens out towed straight', Math.abs(straight.angle) < 0.05, `(${straight.angle.toFixed(3)} rad from 0.5)`);
+  check('trailer trails inside a steady turn', Math.abs(turn.angle) > 0.05 && Math.abs(turn.angle) < 1.2, `(${turn.angle.toFixed(2)} rad)`);
+  check('trailer jackknifes when reversing and is clamped', rev.maxA > 1.0 && rev.maxA <= 1.46, `(max ${rev.maxA.toFixed(2)} rad)`);
+  const a = mk('AWD_GRIP'), b = mk('AWD_GRIP'); settle(a, 1); settle(b, 1); b.towMassKg = 700; a.throttle = b.throttle = 1; for (let i = 0; i < 5 / DT; i++) { a.updatePhysics(DT, ground); b.updatePhysics(DT, ground); }
+  check('towing slows acceleration', kmh(b) < kmh(a) - 4, `(${kmh(b).toFixed(0)} vs ${kmh(a).toFixed(0)} km/h after 5 s)`);
+}
+{ // fuzz: random inputs, wet/cold/worn tyres, punctures, water patches and wind on every archetype must stay finite and above ground
+  let seed = 12345; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (const id of Object.keys(ARCHETYPES)) {
+    const v = mk(id); settle(v, 1); v.waterAt = (x, z) => (Math.abs(x) > 40 && Math.abs(z) < 60 ? 0.8 : null); let bad2 = false, minY = 9, maxV = 0, input = [0, 0, 0, false];
+    for (let i = 0; i < 90 / DT; i++) {
+      if (i % 40 === 0) { input = [rnd(), rnd() < 0.25 ? rnd() : 0, rnd() * 2 - 1, rnd() < 0.07]; v.wetness = rnd(); v.wind.set((rnd() - 0.5) * 20, 0, (rnd() - 0.5) * 20); if (rnd() < 0.05) v.puncture(Math.floor(rnd() * 4)); if (rnd() < 0.03) v.service(); v.pull = rnd() < 0.2 ? (rnd() - 0.5) * 0.05 : 0; }
+      v.throttle = input[0]; v.brake = input[1]; v.steerInput = input[2]; v.handbrake = input[3]; v.updatePhysics(DT, ground);
+      if ([v.position.x, v.position.y, v.position.z, v.velocity.x, v.velocity.y, v.velocity.z, v.quaternion.x, v.quaternion.w, v.angularVelocity.y].some((q) => !isFinite(q))) { bad2 = true; break; }
+      minY = Math.min(minY, v.position.y); maxV = Math.max(maxV, kmh(v));
+      if (Math.abs(v.position.x) > 300 || Math.abs(v.position.z) > 300) { v.position.set(0, 0.6, 0); v.velocity.set(0, 0, 0); }
+    }
+    check(`fuzz ${id}: finite, above ground, sane speed`, !bad2 && minY > -2 && maxV < 400, `(min y ${minY.toFixed(2)}, top ${maxV.toFixed(0)} km/h)`);
+  }
+}
+console.log(fails2 ? `\nPHYSICS v2: ${fails2} FAILED` : '\nPHYSICS v2: all checks passed');

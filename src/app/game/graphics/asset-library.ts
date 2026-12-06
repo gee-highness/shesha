@@ -10,18 +10,19 @@ export class AssetLibrary {
   public static done = 0;
 
   /** A generated catalogue body in the player's paint job (body, accent, livery, wheels, finish). */
-  public static genCar(def: CarDef, paint: CarPaint): THREE.Group {
-    return makeCar(def.gen, rgbOf(paint.body), undefined, playerPaint(paint.finish), { accent: rgbOf(paint.accent), rim: rgbOf(paint.rim), livery: paint.livery });
+  public static genCar(def: CarDef, paint: CarPaint, lamps?: THREE.Material): THREE.Group {
+    return makeCar(def.gen, rgbOf(paint.body), undefined, playerPaint(paint.finish), { accent: rgbOf(paint.accent), rim: rgbOf(paint.rim), livery: paint.livery }, lamps);
   }
   /** Showroom copy of any catalogue car (garage preview). */
   public static async preview(def: CarDef, paint: CarPaint): Promise<THREE.Object3D> { return this.genCar(def, paint); }
 
   /** Wraps a catalogue car around the physics rig. Returns wheel nodes (FL, FR, RL, RR) for animation. */
   public static async attachPlayerCar(
-    root: THREE.Group, def: CarDef, _wheelBase: number, paint: CarPaint
+    root: THREE.Group, def: CarDef, _wheelBase: number, paint: CarPaint, lamps?: THREE.Material, lampCtl?: { split(body: THREE.Mesh): void }
   ): Promise<{ wheels: THREE.Object3D[]; tail: THREE.MeshStandardMaterial | null; spinSign: number; radius: number; holder: THREE.Group; wheelCentreY: number } | null> {
-    const car = this.genCar(def, paint), wheels = (car.userData['wheels'] as THREE.Object3D[]).slice(0, 4), radius = (car.userData['size'] as { wr: number }).wr;
+    const car = this.genCar(def, paint, lamps), wheels = (car.userData['wheels'] as THREE.Object3D[]).slice(0, 4), radius = (car.userData['size'] as { wr: number }).wr;
     for (const w of wheels) w.rotation.order = 'YXZ';
+    if (lampCtl) car.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && Array.isArray(m.material)) lampCtl.split(m); });
     const holder = new THREE.Group(); holder.position.y = 0.33 - radius; holder.add(car); holder.name = 'PlayerCarModel'; root.add(holder);
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !holder.getObjectById(m.id)) m.visible = false; });
     return { wheels, tail: null, spinSign: 1, radius, holder, wheelCentreY: radius };

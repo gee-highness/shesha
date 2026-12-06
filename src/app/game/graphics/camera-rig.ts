@@ -19,12 +19,18 @@ export class CameraRig {
   public photoFov = 50;
 
   // Free-look (right stick / mouse drag): yaw about the car, pitch up/down; eases back to centre when released.
+  /** The driven vehicle's real size (set on spawn): every view is placed from it, so a kart, a car and a coach all frame correctly. */
+  public body = { L: 4.5, W: 1.8, H: 1.4 };
   public lookYaw = 0; public lookPitch = 0; private lookIdle = 0;
   /** x,y in -1..1 (stick) per frame. */
   /** Crash shake amplitude in metres; decays on its own. */
   public shake = 0;
+  /** Accessibility: no crash shake. */
+  public reduceMotion = false;
+  /** Fixed inspection camera (debug hook `cam`): world position + look-at point; null = normal rig. */
+  public override: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   public applyShake(dt: number): void {
-    if (this.shake < 0.004) { this.shake = 0; return; }
+    if (this.shake < 0.004 || this.reduceMotion) { this.shake = 0; return; }
     const a = this.shake; this.camera.position.x += (Math.random() - 0.5) * a; this.camera.position.y += (Math.random() - 0.5) * a; this.camera.position.z += (Math.random() - 0.5) * a;
     this.shake *= Math.exp(-7 * dt);
   }
@@ -61,6 +67,7 @@ export class CameraRig {
     speedKmh: number,
     isLookingBack = false
   ): void {
+    if (this.override) { this.camera.position.copy(this.override.pos); this.camera.lookAt(this.override.look); return; }   // test/inspection camera
     if (this.mode === 'PHOTO_FREE') {
       // Free orbit around car
       const x = vehiclePos.x + this.photoDistance * Math.sin(this.photoPhi) * Math.sin(this.photoTheta);
@@ -92,21 +99,24 @@ export class CameraRig {
     switch (this.mode) {
       case 'CHASE_NEAR':
         // 5.5m behind, 1.8m above, looking 4m ahead of car
-        targetPos.copy(vehiclePos).addScaledVector(forward, -5.5).addScaledVector(up, 1.8 + pitchLift * 4.5);
-        lookTarget.copy(vehiclePos).addScaledVector(forward, 4.0); lookTarget.y += 0.8;
+        { const B = this.body, dl = Math.max(-1.5, B.L - 4.5), dh = Math.max(-0.4, B.H - 1.4);
+          targetPos.copy(vehiclePos).addScaledVector(forward, -(5.5 + dl * 0.85)).addScaledVector(up, 1.8 + dh * 0.9 + pitchLift * 4.5);
+          lookTarget.copy(vehiclePos).addScaledVector(forward, 4.0 + dl * 0.3); lookTarget.y += 0.8 + dh * 0.6; }
         desiredFov = 65 + fovBonus;
         break;
 
       case 'CHASE_FAR':
         // 8.5m behind, 2.8m above
-        targetPos.copy(vehiclePos).addScaledVector(forward, -8.5).addScaledVector(up, 2.8 + pitchLift * 6);
-        lookTarget.copy(vehiclePos).addScaledVector(forward, 5.0); lookTarget.y += 1.0;
+        { const B = this.body, dl = Math.max(-1.5, B.L - 4.5), dh = Math.max(-0.4, B.H - 1.4);
+          targetPos.copy(vehiclePos).addScaledVector(forward, -(8.5 + dl * 1.0)).addScaledVector(up, 2.8 + dh * 1.0 + pitchLift * 6);
+          lookTarget.copy(vehiclePos).addScaledVector(forward, 5.0 + dl * 0.3); lookTarget.y += 1.0 + dh * 0.6; }
         desiredFov = 68 + fovBonus;
         break;
 
       case 'COCKPIT': {
         // Inside cockpit at driver eye height (Right-Hand Drive for Eswatini: x +0.28, y +0.75, z +0.1)
-        targetPos.copy(vehiclePos).add(tmp.set(0.28, 0.75, 0.1).applyQuaternion(vehicleQuat));
+        { const B = this.body, cab = B.H > 2.4 && B.L > 5.5, kart = B.L < 2.5;   // eye at ~78% of the body height; cab-over trucks and vans sit far forward
+          targetPos.copy(vehiclePos).add(tmp.set(kart ? 0 : 0.28 * Math.min(1.4, B.W / 1.8), B.H * 0.78 - 0.35, cab ? B.L / 2 - 1.15 : kart ? -0.25 : 0.1).applyQuaternion(vehicleQuat)); }
         lookTarget.copy(targetPos).addScaledVector(forward, 15.0).addScaledVector(up, Math.tan(this.lookPitch) * 15.0);
         desiredFov = 74 + fovBonus * 0.5;
         break;
@@ -114,7 +124,7 @@ export class CameraRig {
 
       case 'BUMPER': {
         // Low on front bumper
-        targetPos.copy(vehiclePos).add(tmp.set(0, 0.35, 1.95).applyQuaternion(vehicleQuat));
+        targetPos.copy(vehiclePos).add(tmp.set(0, 0.35, this.body.L / 2 + 0.05).applyQuaternion(vehicleQuat));
         lookTarget.copy(targetPos).addScaledVector(forward, 20.0).addScaledVector(up, Math.tan(this.lookPitch) * 20.0);
         desiredFov = 80 + fovBonus;
         break;
