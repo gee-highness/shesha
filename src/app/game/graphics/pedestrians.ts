@@ -174,7 +174,7 @@ export class Pedestrians {
       for (const im of [this.torso, this.legL, this.legR]) im.count = 0;
       const cn = crowd.map(() => 0);
       for (let i = 0; i < slots; i++) {
-        const p = this.peds[i]; if (!p.active || drawn.has(i)) continue; const k = i % crowd.length;
+        const p = this.peds[i]; if (!p.active || drawn.has(i)) continue; const ss = Math.sin(p.phase), k = (i % (crowd.length / PedAvatars.CROWD_POSES)) * PedAvatars.CROWD_POSES + (p.fall > 0 || p.speed < 0.2 || Math.abs(ss) < 0.3 ? 0 : ss > 0 ? 1 : 2);
         this.q.setFromEuler(this.e.set(0, p.yaw, 0));
         if (p.fall > 0) this.q.premultiply(new THREE.Quaternion().setFromAxisAngle(this.v.set(Math.cos(p.fallDir), 0, -Math.sin(p.fallDir)), p.fall));
         crowd[k].setMatrixAt(cn[k]++, this.m.compose(this.v.set(p.x, p.y + (p.fall > 0 ? 0.12 : p.bob * 0.6), p.z), this.q, this.one));
