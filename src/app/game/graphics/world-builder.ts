@@ -74,6 +74,8 @@ export class WorldBuilder {
   /** Lake/pond outlines (decimetres) for the map. */
   public waterPolys: number[][] = [];
   public railLines: { p: number[] }[] = [];
+  /** Level crossings [x, z, angle, road width, active] from the world build. */
+  public levelCrossings: number[][] = [];
   /** Garden trees produced by the procedural infill (merged into the tree pass). */
   public extraTrees: { x: number; z: number; c: number }[] = [];
   private readyCbs: (() => void)[] = [];
@@ -523,6 +525,7 @@ export class WorldBuilder {
     this.streets = new StreetBuilder(this);
     this.streets.build(scene);
     this.railLines = (roads.rails ?? []) as { p: number[] }[];
+    this.levelCrossings = (roads.crossings ?? []) as number[][];
     new ExtrasBuilder(this, roads.rails ?? [], roads.crossings ?? []).build(scene);
     if (feats) { this.features = new FeaturesBuilder(this, feats as Features); this.features.build(); }
     this.flushProps();
