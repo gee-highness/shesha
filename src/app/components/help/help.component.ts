@@ -49,7 +49,7 @@ export class HelpComponent {
   readonly keys: Row[] = [
     { k: 'W A S D / arrows', a: 'Drive' }, { k: 'Space', a: 'Handbrake' }, { k: 'Right-mouse drag', a: 'Look around' }, { k: 'K', a: 'Recentre view' },
     { k: ', and .', a: 'Left / right indicator' }, { k: 'X', a: 'Hazard lights' }, { k: 'L', a: 'Headlights' }, { k: 'B', a: 'Horn (hold)' },
-    { k: 'C', a: 'Camera' }, { k: 'R', a: 'Reset car' }, { k: 'M', a: 'Map' }, { k: 'P', a: 'Photo mode' }, { k: 'T', a: 'Telemetry' }, { k: 'V', a: 'Cars' },
+    { k: 'C', a: 'Camera' }, { k: 'O', a: 'Save game at a home you own (when autosave is off)' }, { k: 'R', a: 'Reset car' }, { k: 'M', a: 'Map' }, { k: 'P', a: 'Photo mode' }, { k: 'T', a: 'Telemetry' }, { k: 'V', a: 'Cars' },
     { k: 'G', a: 'Weather' }, { k: 'Q', a: 'Graphics quality' }, { k: 'H', a: 'Vibration' }, { k: 'N', a: 'Street races (1-7 picks an event; N again abandons)' }, { k: 'F', a: 'FPS' }, { k: 'I / F1 / ?', a: 'This help' },
     { k: 'E', a: 'Get in / out of a car; next to traffic: carjack' }, { k: 'Shift', a: 'Sprint on foot (stamina)' }, { k: 'C (on foot) at a wall', a: 'Take cover: incoming fire -65%' }, { k: 'Space (on foot)', a: 'Jump; at a wall/ledge while holding W: vault or mantle up' },
     { k: 'Left click / Z', a: 'Fire (on foot)' }, { k: 'Enter', a: 'Start a mission at an amber beacon' }, { k: 'U', a: 'Phone: shop, missions, GPS, bank, saves' }, { k: '\\', a: 'Radio: next station (3 stations, then off)' }, { k: 'Right mouse (on foot)', a: 'Aim: lock on to the nearest person / officer in front' }, { k: 'Hold Tab (on foot)', a: 'Weapon wheel: aim with the mouse, release to choose' }, { k: 'C / 1-5 / wheel (on foot)', a: 'Crouch / pick weapon / cycle · R reloads' },

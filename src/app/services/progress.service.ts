@@ -49,10 +49,16 @@ export class ProgressService {
   /** The player's character look (V-Me creator in the phone's Style app). */
   look = { base: 'base-male', skin: '#6e4228', hair: '#151010', clothes: '#c9783a' };
   private t = 0;
+  /** Autosave (default ON): every 30 s, on a passed mission, on page hide. OFF = GTA-style: save at a home you own (O) or from the phone's Saves app. */
+  readonly autosave = signal(ProgressService.loadAuto());
+  private static loadAuto(): boolean { try { return localStorage.getItem('shesha.autosave') !== '0'; } catch { return true; } }
+  setAutosave(on: boolean): void { this.autosave.set(on); try { localStorage.setItem('shesha.autosave', on ? '1' : '0'); } catch { /* private mode */ } }
+  /** Called by every automatic save point; does nothing while autosave is off. */
+  autoSave(): void { if (this.autosave()) this.save(0); }
 
   constructor() {
     const s = this.read(0); if (s) { this.cash.set(s.cash); this.bank.set(s.bank); this.stats = { ...s.stats }; this.weapons = s.weapons ?? {}; this.owned = s.owned ?? []; this.props = s.props ?? []; if (s.look) this.look = s.look; }
-    if (typeof window !== 'undefined') window.addEventListener('pagehide', () => this.save(0));
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', () => this.autoSave());
   }
 
   /** Money in (+) or out (-). Spending more than you carry takes the rest from the bank; returns false if you cannot pay at all. */
@@ -68,7 +74,7 @@ export class ProgressService {
 
   /** Call every frame: autosave each 30 s. */
   tick(dt: number): void { this.rentT += dt; if (this.rentT >= 60) { this.rentT = 0; const r = this.props.reduce((a, id) => a + (PROPERTIES.find((q) => q.id === id)?.rent ?? 0), 0); if (r) this.bank.update((b) => b + r); }
-    this.t += dt; if (this.t > 30) { this.t = 0; this.save(0); } }
+    this.t += dt; if (this.t > 30) { this.t = 0; this.autoSave(); } }
 
   save(slot: number): SaveGame {
     const g: SaveGame = { ...fresh(), ...(this.snapshot?.() ?? {}), at: Date.now(), cash: this.cash(), bank: this.bank(), stats: { ...this.stats }, weapons: JSON.parse(JSON.stringify(this.weapons)), owned: [...this.owned], props: [...this.props], look: { ...this.look } };
