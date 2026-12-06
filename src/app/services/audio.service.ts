@@ -382,6 +382,18 @@ export class AudioService {
   }
 
   /** Pistol shot: a noise crack through a falling low-pass plus a low thump. */
+  /** Train horn: two blended diesel horn tones (about 311 + 370 Hz), a long blast then a short one; quieter and duller with distance. */
+  public playTrainHorn(dist = 0): void {
+    if (!this.ctx || !this.isUnlocked || this.isMuted() || !this.masterGain) return;
+    try {
+      const t0 = this.ctx.currentTime, vol = 0.22 * this.sfxVolume() / (1 + dist / 80), lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = dist > 150 ? 900 : 2200; lp.connect(this.masterGain);
+      for (const [start, len] of [[0, 1.5], [1.9, 0.7]]) for (const f of [311, 370, 622]) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = f * 0.998; const a = t0 + start, v = f === 622 ? vol * 0.25 : vol;
+        g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(v, a + 0.08); g.gain.setValueAtTime(v, a + len - 0.12); g.gain.linearRampToValueAtTime(0, a + len); o.connect(g).connect(lp); o.start(a); o.stop(a + len + 0.05);
+      }
+    } catch { return; }
+  }
+
   public playShot(dist = 0): void {
     if (!this.ctx || !this.isUnlocked || this.isMuted() || !this.masterGain) return;
     try {

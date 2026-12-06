@@ -27,11 +27,13 @@ export class GeoBuf {
   toGeometry(withColor = true, withWin = false): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry(), n = this.vc;
     g.setAttribute('position', new THREE.BufferAttribute(this.p.slice(0, n * 3), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(this.n.slice(0, n * 3), 3));
+    // compact attributes (about 40 % less memory on CPU and GPU): 8-bit normalised normals and colours, 16-bit indices when they fit
+    const nrm = new Int8Array(n * 3); for (let i = 0; i < n * 3; i++) nrm[i] = Math.max(-127, Math.min(127, Math.round(this.n[i] * 127)));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
     g.setAttribute('uv', new THREE.BufferAttribute(this.t.slice(0, n * 2), 2));
-    if (withColor) g.setAttribute('color', new THREE.BufferAttribute(this.c.slice(0, n * 3), 3));
+    if (withColor) { const col = new Uint8Array(n * 3); for (let i = 0; i < n * 3; i++) col[i] = Math.max(0, Math.min(255, Math.round(this.c[i] * 255))); g.setAttribute('color', new THREE.BufferAttribute(col, 3, true)); }
     if (withWin) g.setAttribute('aWin', new THREE.BufferAttribute(this.w.slice(0, n), 1));
-    g.setIndex(new THREE.BufferAttribute(this.ix.slice(0, this.ic), 1));
+    g.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(this.ix.subarray(0, this.ic)) : this.ix.slice(0, this.ic), 1));
     g.computeBoundingSphere();
     // static world geometry: once the GPU has it, drop the JS copy (roughly halves resident memory)
     const free = function (this: THREE.BufferAttribute): void { (this as unknown as { array: unknown }).array = null; };

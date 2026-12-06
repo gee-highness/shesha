@@ -50,8 +50,10 @@ export class Train {
       near = Math.min(near, Math.hypot(x - px, z - pz));
     });
     this.group.visible = near < 900 || true;
-    this.horn = near < 120;
+    this.horn = near < 120; this.nearest_ = near;
   }
+  /** Distance from the player to the closest car as of the last update. */
+  nearest_ = 1e9;
   bodies(): CarBody[] { return this.ready ? this.bodiesOut : []; }
   /** Distance from the player to the nearest car, for tests. */
   nearest(px: number, pz: number): number { return this.bodiesOut.reduce((m, b) => Math.min(m, Math.hypot(b.x - px, b.z - pz)), 1e9); }
