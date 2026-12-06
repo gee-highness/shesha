@@ -98,12 +98,14 @@ const PLACES: [string, string][] = [['manzini', 'Manzini CBD'], ['fairview', 'Fa
               @for (s of stats(); track s[0]) { <div class="flex justify-between border-b border-white/5 py-1"><span class="text-zinc-400 capitalize">{{ s[0] }}</span><span class="font-mono">{{ s[1] }}</span></div> } @empty { <div class="text-zinc-400">Nothing yet.</div> }
             }
             @case ('saves') {
+              @if (!progress.autosave()) { <div class="text-xs text-amber-300">Autosave is off: save here, or at a home you own (press O inside).</div> }
               @for (g of slots(); track $index) {
                 <div class="rounded-xl bg-zinc-800 p-3">
-                  <div class="font-bold">{{ $index === 0 ? 'Autosave' : 'Slot ' + $index }}</div>
+                  <div class="flex items-center justify-between"><div class="font-bold">{{ $index === 0 ? 'Autosave slot' : 'Slot ' + $index }}</div>
+                    @if ($index === 0) { <button class="text-xs rounded-lg px-3 py-1 font-bold" [class.bg-emerald-500]="progress.autosave()" [class.text-black]="progress.autosave()" [class.bg-zinc-600]="!progress.autosave()" (click)="progress.setAutosave(!progress.autosave())" [attr.aria-pressed]="progress.autosave()">Autosave {{ progress.autosave() ? 'ON' : 'OFF' }}</button> }</div>
                   <div class="text-xs text-zinc-400">{{ g ? (when(g) + ' · E' + g.cash) : 'Empty' }}</div>
                   <div class="flex gap-2 mt-2">
-                    @if ($index > 0) { <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="progress.save($index); refresh()">Save</button> }
+                    <button class="text-xs rounded-lg bg-amber-400 text-black px-3 py-1 font-bold" (click)="progress.save($index); refresh()">{{ $index === 0 ? 'Save now' : 'Save' }}</button>
                     @if (g) { <button class="text-xs rounded-lg bg-zinc-600 px-3 py-1 font-bold" (click)="load.emit($index)">Load</button> }
                   </div>
                 </div>

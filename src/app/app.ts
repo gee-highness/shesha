@@ -238,7 +238,7 @@ export class App implements AfterViewInit, OnDestroy {
           this.vehicle.velocity.set(0, 0, 0); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
         },
       };
-      this.sceneManager.ownedProps = () => this.progress.props; this.sceneManager.onHomeEntered = (id) => { if (this.foot?.active) { this.foot.health = 100; this.foot.stamina = 100; } this.raceSvc.flash('Home, safe and saved.', 2200); this.progress.save(0); void id; };
+      this.sceneManager.ownedProps = () => this.progress.props; this.sceneManager.onHomeEntered = () => { if (this.foot?.active) { this.foot.health = 100; this.foot.stamina = 100; } if (this.progress.autosave()) { this.progress.save(0); this.raceSvc.flash('Home, safe and saved.', 2200); } else this.raceSvc.flash('Home, safe. Press O to save (autosave is off).', 3500); };
       this.sceneManager.setQuality(this.settings.quality()); this.sceneManager.setTheme(this.settings.theme()); this.sceneManager.graphProvider = () => this.nav.getGraph(); 
       this.nav.attach(this.sceneManager.worldBuilder);
       this.sceneManager.worldBuilder.onReady(() => {
@@ -671,6 +671,11 @@ export class App implements AfterViewInit, OnDestroy {
     if (this.raceSvc.menu()) { const d = /^Digit([1-9])$/.exec(event.code); if (d && +d[1] <= this.raceSvc.events.length) { this.raceSvc.start(+d[1] - 1); return; } if (event.code === 'Escape') { this.raceSvc.menu.set(false); return; } }
     if (event.code === 'KeyL') { this.drive.cycleHeadlights(); return; }
     if (event.code === 'KeyB') { this.keyHorn = true; this.drive.setHorn(true); return; }
+    if (event.code === 'KeyO') {   // save at home (GTA IV style); the phone's Saves app is the menu save (GTA V style)
+      const f = this.foot, hm = this.sceneManager.homes, id = f?.active ? hm?.homeAt(f.pos.x, f.pos.z) : null;
+      if (id && this.progress.props.includes('home-' + id)) { this.progress.save(0); this.raceSvc.flash('Game saved.', 2000); } else this.raceSvc.flash(this.progress.autosave() ? 'Autosave is on.' : 'Save at a home you own, or in the phone (U, Saves).', 2500);
+      return;
+    }
     if (event.code === 'KeyK') { this.sceneManager.cameraRig.recentreLook(); return; }
     if (event.code === 'F1' || event.code === 'Slash' || event.code === 'KeyI') { event.preventDefault(); this.showHelp.update((v) => !v); return; }
     if (event.code === 'KeyV') { this.showCars.update((v) => !v); return; }
@@ -883,7 +888,7 @@ export class App implements AfterViewInit, OnDestroy {
       ms.onEvent = (ev) => {
         if (ev.e === 'offer') this.raceSvc.flash(ev.text, 4000);
         else if (ev.e === 'start') { this.hudComponent?.cutscene.set({ giver: ev.m.giver, text: ev.text }); setTimeout(() => this.hudComponent?.cutscene.set(null), Math.min(9000, 3000 + ev.text.length * 45)); }
-        else if (ev.e === 'pass') { this.progress.pay(ev.m.reward); this.progress.count('missions'); this.raceSvc.flash(ev.text, 4000); this.nav.clear(); this.progress.save(0); }
+        else if (ev.e === 'pass') { this.progress.pay(ev.m.reward); this.progress.count('missions'); this.raceSvc.flash(ev.text, 4000); this.nav.clear(); this.progress.autoSave(); }
         else if (ev.e === 'fail') { this.raceSvc.flash(`Mission failed: ${ev.text}`, 4000); this.nav.clear(); }
         if (ev.e === 'step' && ms.target) this.nav.set(ms.target[0], ms.target[1]); else if (ev.e === 'step') this.nav.clear();
       };
@@ -945,7 +950,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.vehicle.position.set(r.px, wb.groundHeightAt(r.px, r.pz) + 1, r.pz); this.vehicle.velocity.set(0, 0, 0); this.vehicle.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(r.tx, r.tz));
   }
   public applyLook(): void { this.foot ??= new OnFoot(this.sceneManager.scene, this.sceneManager.worldBuilder); this.foot.setLook(this.progress.look); }
-  public phoneDrive(id: string): void { const d = CAR_CATALOG.find((c) => c.id === id); if (d) { this.onChooseCar(d); this.showPhone.set(false); this.progress.save(0); } }
+  public phoneDrive(id: string): void { const d = CAR_CATALOG.find((c) => c.id === id); if (d) { this.onChooseCar(d); this.showPhone.set(false); this.progress.autoSave(); } }
   public phoneGps(k: string): void {
     const wb = this.sceneManager.worldBuilder, snaps = wb.meta.snaps ?? {};
     const m = k.startsWith('@') ? null : this.missions?.available().find((q) => q.id === k);
