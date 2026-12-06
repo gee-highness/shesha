@@ -10,7 +10,7 @@ export class Train {
   private cars: THREE.Group[] = []; private bodiesOut: CarBody[] = [];
   public horn = false;
   /** Boom barriers at the level crossings the train passes: lower (with a flashing red lamp) while a car is within 55 m. */
-  private gates: { x: number; z: number; arms: THREE.Group[]; lamps: THREE.Mesh[]; t: number }[] = [];
+  private gates: { x: number; z: number; arms: THREE.Group[]; lamps: THREE.Mesh[]; t: number; closed: boolean }[] = [];
   private buildGates(scene: THREE.Scene): void {
     const seen: number[][] = []; const white = new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }), red = new THREE.MeshStandardMaterial({ color: 0xc0392b });
     for (const [x, z, ang, rw] of this.w.levelCrossings) {
@@ -25,7 +25,7 @@ export class Train {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), white); post.position.set(px, this.w.groundHeightAt(px, pz) + 0.5, pz); scene.add(post); this.w.collision.addCircle(px, pz, 0.14);
         g.position.set(px, this.w.groundHeightAt(px, pz) + 1.0, pz); g.rotation.y = Math.atan2(-nx, -nz); g.userData['up'] = 1; g.rotation.x = 1.35; scene.add(g); arms.push(g); lamps.push(lamp);
       }
-      this.gates.push({ x, z, arms, lamps, t: 0 });
+      this.gates.push({ x, z, arms, lamps, t: 0, closed: false });
     }
   }
   constructor(scene: THREE.Scene, private w: WorldBuilder, rails: { p: number[] }[]) {
@@ -73,7 +73,7 @@ export class Train {
     this.horn = near < 120; this.nearest_ = near;
     for (const g of this.gates) {
       if (Math.hypot(g.x - px, g.z - pz) > 500) continue;
-      const closed = this.bodiesOut.some((b) => Math.hypot(b.x - g.x, b.z - g.z) < 55); g.t += dt;
+      const closed = this.bodiesOut.some((b) => Math.hypot(b.x - g.x, b.z - g.z) < 55); g.closed = closed; g.t += dt;
       for (let i = 0; i < g.arms.length; i++) {
         const a = g.arms[i], up = (a.userData['up'] as number) + ((closed ? 0 : 1) - (a.userData['up'] as number)) * Math.min(1, dt * 1.4); a.userData['up'] = up; a.rotation.x = up * 1.35;
         const on = closed && Math.floor(g.t * 2 + i) % 2 === 0, m = g.lamps[i].material as THREE.MeshStandardMaterial; m.emissive.setHex(on ? 0xff2010 : 0x000000); m.emissiveIntensity = on ? 3 : 0;
@@ -82,6 +82,15 @@ export class Train {
   }
   /** Distance from the player to the closest car as of the last update. */
   nearest_ = 1e9;
+  /** Distance a car at (x,z) heading (hx,hz) may still travel before a lowered boom barrier (traffic AI stops there), or null. */
+  stopDistance(x: number, z: number, hx: number, hz: number): number | null {
+    let best: number | null = null;
+    for (const g of this.gates) {
+      if (!g.closed) continue; const rx = g.x - x, rz = g.z - z, ahead = rx * hx + rz * hz, side = Math.abs(-rx * hz + rz * hx);
+      if (ahead > 0 && ahead < 45 && side < 7 && (best === null || ahead - 7 < best)) best = ahead - 7;
+    }
+    return best;
+  }
   bodies(): CarBody[] { return this.ready ? this.bodiesOut : []; }
   /** Distance from the player to the nearest car, for tests. */
   nearest(px: number, pz: number): number { return this.bodiesOut.reduce((m, b) => Math.min(m, Math.hypot(b.x - px, b.z - pz)), 1e9); }

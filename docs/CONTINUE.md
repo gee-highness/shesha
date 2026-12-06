@@ -97,3 +97,7 @@
 - Headless (swiftshader) runs at a few fps: compare states, not timings. Debug: `__shesha.exposure()` → [current, target].
 - Poly Haven API + itch.io (Quaternius) reachable; Kenney/poly.pizza blocked. gltf-transform: `npx @gltf-transform/cli`.
 - Pushes go through the repo redirect to `gee-highness/shesha`.
+
+## Crossing traffic stop (unreleased)
+- Done: Train.stopDistance() + RoadTraffic.extraStop: AI cars brake for lowered booms. Builds clean; NOT yet verified in-game.
+- Next: verify with a crossing script, bell audio, boom collider, memory streaming, mission checkpoints.

@@ -31,6 +31,8 @@ export class RoadTraffic {
   /** How many agents are on the road right now (minibus taxis come first in the list, so they dominate quiet hours as in real life). */
   private get active(): number { return Math.max(4, Math.round(this.agents.length * this.density)); }
   public signals?: TrafficSignals;
+  /** Extra stop lines (lowered level-crossing booms): distance to stop at, or null. */
+  public extraStop?: (x: number, z: number, hx: number, hz: number) => number | null;
   /** Every far-away vehicle is one instance of a two-box silhouette (body + cabin, vertex-coloured): one draw call for the lot. */
   private prox!: THREE.InstancedMesh; private proxM = new THREE.Matrix4(); private proxS = new THREE.Vector3(); private proxN = 0;
   private static silhouette(): THREE.BufferGeometry {
@@ -248,6 +250,7 @@ export class RoadTraffic {
         const nx = Math.min(a.seg + 1, a.turn.length - 1), dn = a.cum[nx] - a.s, ang = a.turn[nx];
         if (ang > 0.25 && dn < 8 + a.speed * 1.6) want = Math.min(want, Math.max(3.2, 13.5 - ang * 7.5));
       }
+      if (hd && this.extraStop) { const sd = this.extraStop(a.obj.position.x, a.obj.position.z, hd[0], hd[1]); if (sd !== null) want = Math.min(want, Math.sqrt(2 * 3.5 * Math.max(0, sd))); }
       if (hd && this.signals) { const sd = this.signals.stopDistance(a.obj.position.x, a.obj.position.z, hd[0], hd[1], a.speed); if (sd !== null) want = Math.min(want, Math.sqrt(2 * 3.5 * Math.max(0, sd - 2.5))); }
       for (const sr of this.sirens) if (Math.hypot(sr.x - a.obj.position.x, sr.z - a.obj.position.z) < 55) { want = Math.min(want, 2.5); break; }   // pull over / crawl for emergency vehicles
       a.speed = blocked ? Math.max(0, a.speed - 14 * dt) : a.speed > want ? Math.max(want, a.speed - 7 * dt) : Math.min(want, a.speed + 4 * dt);
