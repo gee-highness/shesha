@@ -101,3 +101,6 @@
 ## Crossing traffic stop (unreleased)
 - Done: Train.stopDistance() + RoadTraffic.extraStop: AI cars brake for lowered booms. Builds clean; NOT yet verified in-game.
 - Next: verify with a crossing script, bell audio, boom collider, memory streaming, mission checkpoints.
+
+## v1.0.0 plan
+See docs/V1_PLAN.md (workstreams A-I, release train v0.8.3 to v1.0.0). Start with B (crossings) then A (perf/memory) + CI.
