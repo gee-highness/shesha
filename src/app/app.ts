@@ -85,7 +85,7 @@ export class App implements AfterViewInit, OnDestroy {
   public hapticsService = inject(HapticsService);
   public settings = inject(SettingsService);
   public drive = inject(DriveStateService);
-  private hornCool = 0;
+  private hornCool = 0; private bellCool = 0;
   public mp = inject(MultiplayerService);
   public raceSvc = inject(RaceService);
   private raceHooked = false; private raceAcc = 0;
@@ -334,7 +334,7 @@ export class App implements AfterViewInit, OnDestroy {
 
       this.raceTick(frameDelta);
       this.progress.tick(frameDelta);
-      { const tr = this.sceneManager.train; this.hornCool = Math.max(0, this.hornCool - frameDelta); if (tr?.horn && this.hornCool <= 0) { this.hornCool = 25; this.audioService.playTrainHorn(tr.nearest_); } }
+      { const tr = this.sceneManager.train; this.hornCool = Math.max(0, this.hornCool - frameDelta); if (tr?.horn && this.hornCool <= 0) { this.hornCool = 25; this.audioService.playTrainHorn(tr.nearest_); } this.bellCool = Math.max(0, this.bellCool - frameDelta); if (tr && tr.bellDist < 200 && this.bellCool <= 0) { this.bellCool = 0.55; this.audioService.playCrossingBell(tr.bellDist); } }
 
       if (telem.backfirePop) {
         this.audioService.playBackfirePop();

@@ -10,22 +10,26 @@ export class Train {
   private cars: THREE.Group[] = []; private bodiesOut: CarBody[] = [];
   public horn = false;
   /** Boom barriers at the level crossings the train passes: lower (with a flashing red lamp) while a car is within 55 m. */
-  private gates: { x: number; z: number; arms: THREE.Group[]; lamps: THREE.Mesh[]; t: number; closed: boolean }[] = [];
+  private gates: { x: number; z: number; arms: THREE.Group[]; lamps: THREE.Mesh[]; t: number; closed: boolean; polys: { i: number; y0: number; y1: number }[]; blocking: boolean }[] = [];
   private buildGates(scene: THREE.Scene): void {
     const seen: number[][] = []; const white = new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }), red = new THREE.MeshStandardMaterial({ color: 0xc0392b });
     for (const [x, z, ang, rw] of this.w.levelCrossings) {
       if (seen.some((q) => Math.hypot(q[0] - x, q[1] - z) < 14)) continue; seen.push([x, z]);
       let d = 1e9; for (let i = 0; i < this.pts.length; i += 2) d = Math.min(d, Math.hypot(this.pts[i] - x, this.pts[i + 1] - z)); if (d > 25) continue;   // only crossings on the train's own line
-      const tx = Math.sin(ang), tz = Math.cos(ang), nx = -tz, nz = tx, arms: THREE.Group[] = [], lamps: THREE.Mesh[] = [];
+      const tx = Math.sin(ang), tz = Math.cos(ang), nx = -tz, nz = tx, arms: THREE.Group[] = [], lamps: THREE.Mesh[] = [], polys: { i: number; y0: number; y1: number }[] = [];
       for (const side of [-1, 1]) {
         const L = rw / 2 + 0.6, px = x + tx * 5.2 * side + nx * (rw / 2 + 1.3), pz = z + tz * 5.2 * side + nz * (rw / 2 + 1.3), g = new THREE.Group();
         // hinged at the post; the arm points across the road (towards -n) when down
         for (let k = 0; k < 4; k++) { const seg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, L / 4), k % 2 ? red : white); seg.position.set(0, 0, (-(k + 0.5) * L) / 4); g.add(seg); }
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0x000000 })); lamp.position.set(0, 0.2, -L); g.add(lamp);
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), white); post.position.set(px, this.w.groundHeightAt(px, pz) + 0.5, pz); scene.add(post); this.w.collision.addCircle(px, pz, 0.14);
-        g.position.set(px, this.w.groundHeightAt(px, pz) + 1.0, pz); g.rotation.y = Math.atan2(-nx, -nz); g.userData['up'] = 1; g.rotation.x = 1.35; scene.add(g); arms.push(g); lamps.push(lamp);
+        g.position.set(px, this.w.groundHeightAt(px, pz) + 1.0, pz); g.rotation.y = Math.atan2(-nx, -nz); g.userData['up'] = 1;
+        { // the lowered boom is solid: a thin slab from the post across the carriageway, switched on only while down
+          const y0 = this.w.groundHeightAt(px, pz) + 0.3, ex = px - nx * L, ez = pz - nz * L, hw = 0.12;
+          if (this.w.collision.addPolygon([px + tx * hw, pz + tz * hw, ex + tx * hw, ez + tz * hw, ex - tx * hw, ez - tz * hw, px - tx * hw, pz - tz * hw], y0, y0 + 1.2, false, true)) { const i = this.w.collision.lastPoly(); this.w.collision.setPolyActive(i, false, y0, y0 + 1.2); polys.push({ i, y0, y1: y0 + 1.2 }); }
+        } g.rotation.x = 1.35; scene.add(g); arms.push(g); lamps.push(lamp);
       }
-      this.gates.push({ x, z, arms, lamps, t: 0, closed: false });
+      this.gates.push({ x, z, arms, lamps, t: 0, closed: false, polys, blocking: false });
     }
   }
   constructor(scene: THREE.Scene, private w: WorldBuilder, rails: { p: number[] }[]) {
@@ -71,15 +75,21 @@ export class Train {
     });
     this.group.visible = near < 900 || true;
     this.horn = near < 120; this.nearest_ = near;
+    let bell = 1e9;
     for (const g of this.gates) {
       if (Math.hypot(g.x - px, g.z - pz) > 500) continue;
       const closed = this.bodiesOut.some((b) => Math.hypot(b.x - g.x, b.z - g.z) < 55); g.closed = closed; g.t += dt;
+      { const down = (g.arms[0]?.userData['up'] as number) < 0.5 && closed; if (down !== g.blocking) { g.blocking = down; for (const p of g.polys) this.w.collision.setPolyActive(p.i, down, p.y0, p.y1); } }
+      if (closed) bell = Math.min(bell, Math.hypot(g.x - px, g.z - pz));
       for (let i = 0; i < g.arms.length; i++) {
         const a = g.arms[i], up = (a.userData['up'] as number) + ((closed ? 0 : 1) - (a.userData['up'] as number)) * Math.min(1, dt * 1.4); a.userData['up'] = up; a.rotation.x = up * 1.35;
         const on = closed && Math.floor(g.t * 2 + i) % 2 === 0, m = g.lamps[i].material as THREE.MeshStandardMaterial; m.emissive.setHex(on ? 0xff2010 : 0x000000); m.emissiveIntensity = on ? 3 : 0;
       }
     }
+    this.bellDist = bell;
   }
+  /** Distance to the nearest closed crossing (bell audio), 1e9 when none. */
+  bellDist = 1e9;
   /** Distance from the player to the closest car as of the last update. */
   nearest_ = 1e9;
   /** Distance a car at (x,z) heading (hx,hz) may still travel before a lowered boom barrier (traffic AI stops there), or null. */

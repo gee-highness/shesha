@@ -383,6 +383,15 @@ export class AudioService {
 
   /** Pistol shot: a noise crack through a falling low-pass plus a low thump. */
   /** Train horn: two blended diesel horn tones (about 311 + 370 Hz), a long blast then a short one; quieter and duller with distance. */
+  /** Level-crossing bell: one ding (call ~every 0.55 s while the booms are down). */
+  public playCrossingBell(dist = 0): void {
+    if (!this.ctx || !this.isUnlocked || this.isMuted() || !this.masterGain || dist > 220) return;
+    try {
+      const t0 = this.ctx.currentTime, v = 0.16 * this.sfxVolume() / (1 + dist / 25), g = this.ctx.createGain(); g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.45); g.connect(this.masterGain);
+      for (const f of [1760, 2640, 3520]) { const o = this.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(g); o.start(t0); o.stop(t0 + 0.5); }
+    } catch { return; }
+  }
+
   public playTrainHorn(dist = 0): void {
     if (!this.ctx || !this.isUnlocked || this.isMuted() || !this.masterGain) return;
     try {
