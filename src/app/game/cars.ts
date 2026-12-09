@@ -75,7 +75,7 @@ export const CAR_CATALOG: CarDef[] = [
   g('moto-ndlovu', 'Ndlovu 250', 'moto', 'AWD_GRIP', 'Nimble 250cc commuter: threads traffic, hates potholes. Paintable.', 160, 18, 'RWD', 1.1, rev(8500, 10000, 6.2, 0.55, { engineIdleRpm: 1300, suspensionRestLengthM: 0.28 }), { cls: 'Bike' }),
   g('moto-mamba', 'Mamba 600', 'moto', 'AWD_GRIP', 'Supersport 600: quick, twitchy, very fast. Paintable.', 195, 70, 'RWD', 1.25, rev(11500, 13500, 5.4, 0.5, { engineIdleRpm: 1500, suspensionRestLengthM: 0.28 }), { cls: 'Bike', paint: 0xd22020 }),
   g('quad-boma', 'Boma 300 Quad', 'quad', 'AWD_GRIP', 'Farm quad: grippy, slow, happy in the dirt. Paintable.', 95, 14, 'AWD', 1.15, rev(6500, 7500, 7.5, 0.6, { engineIdleRpm: 1400, suspensionRestLengthM: 0.3 }), { cls: 'Bike', paint: 0x3a7a3a }),
-  g('bike-pedal', 'Pedal Bike', 'moto', 'AWD_GRIP', 'Leg-powered: slow, silent and legal everywhere. Paintable.', 28, 2, 'RWD', 1.0, rev(4200, 5000, 14, 0.9, { engineIdleRpm: 900, suspensionRestLengthM: 0.28 }), { cls: 'Bike', paint: 0x2a5ad0 }),
+  g('bike-pedal', 'Pedal Bike', 'bicycle', 'AWD_GRIP', 'Leg-powered: slow, silent and legal everywhere. Paintable.', 28, 2, 'RWD', 1.0, rev(4200, 5000, 14, 0.9, { engineIdleRpm: 900, suspensionRestLengthM: 0.28 }), { cls: 'Bike', paint: 0x2a5ad0 }),
   g('kart-oobi', 'Kart Bi', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart', paint: 0xe0262b }),
   g('kart-oodi', 'Kart Di', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart' }),
   g('kart-ooli', 'Kart Li', 'kart', 'RWD_DRIFT', 'Pure drift fun, helmeted driver included. Paintable.', 230, 21, 'RWD', 1.3, KART, { cls: 'Kart' }),

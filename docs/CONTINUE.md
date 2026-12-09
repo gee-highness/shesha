@@ -101,7 +101,7 @@
 ## Crossing traffic stop (unreleased)
 - Done: Train.stopDistance() + RoadTraffic.extraStop: AI cars brake for lowered booms. Builds clean; NOT yet verified in-game.
 - VERIFIED (scripts/shots/crossing_block.js): booms lower, collider blocks the player car (stops 2 m short of the arm), AI stopDistance = 18 m; bell audio (AudioService.playCrossingBell, 0.55 s ding while a gate is down within 200 m) added, not heard on a device.
-- v1 work now follows docs/V1_PLAN.md (B -> A -> C ...). Next: B4 boat/plane landing tests, B5 quad + bicycle models.
+- v1 work now follows docs/V1_PLAN.md (B -> A -> C ...). B5 DONE: real quad (fenders, racks, bar, rider) and bicycle (frame, fork, cranks, rider) models in car-gen.ts, screenshot-checked (scripts/shots/bikes.js); pedals do not animate. Next: B4 boat/plane landing tests, B6 dealer check, then A (perf/memory) + CI.
 
 ## v1.0.0 plan
 See docs/V1_PLAN.md (workstreams A-I, release train v0.8.3 to v1.0.0). Start with B (crossings) then A (perf/memory) + CI.
